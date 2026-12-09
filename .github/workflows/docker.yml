@@ -75,12 +75,28 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Check the image starts
+      - name: Check the image
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA::7}"
-          out="$(docker run --rm -e DISCORD_TOKEN= "$image" 2>&1 || true)"
+          docker pull -q "$image"
+
+          echo "Starts and asks for a token:"
+          out="$(docker run --rm "$image" 2>&1 || true)"
           echo "$out"
           echo "$out" | grep -q "DISCORD_TOKEN isn't set" || { echo "::error::The image didn't start as expected."; exit 1; }
+
+          echo "Loads its libraries:"
+          docker run --rm "$image" python -c "import ssl, sqlite3, ctypes, bz2, lzma, zlib, uuid, xml.parsers.expat, discord, aiosqlite, yaml; print('libraries ok')"
+
+          echo "Honors TZ:"
+          zone="$(docker run --rm -e TZ=America/New_York "$image" python -c "import time; time.tzset(); print(time.tzname[0])")"
+          echo "$zone"
+          [ "$zone" = "EST" ] || { echo "::error::TZ didn't take effect."; exit 1; }
+
+          echo "Declares only the expected variables:"
+          names="$(docker image inspect "$image" --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort | tr '\n' ' ')"
+          echo "$names"
+          [ "$names" = "DISCORD_TOKEN PATH PGID PUID TZ " ] || { echo "::error::Unexpected environment variables: $names"; exit 1; }
 
       - name: Update the Docker Hub description
         if: env.DOCKERHUB_USERNAME != '' && startsWith(github.ref, 'refs/tags/v')

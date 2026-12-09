@@ -31,7 +31,8 @@ Most NAS systems and Docker dashboards let you search for an image and create a 
 
 | Setting | Value |
 | --- | --- |
-| Environment variable `DISCORD_TOKEN` | Your bot token |
+| Environment variable `DISCORD_TOKEN` | Your bot token. It's listed blank, ready to fill in |
+| Environment variable `TZ` | Optional. Your time zone, like `America/New_York` |
 | Folder or volume mapping | A folder on your machine, mapped to `/data` in the container |
 | Restart policy | Always, or unless stopped |
 | Ports | None needed |
@@ -49,6 +50,7 @@ Most NAS systems and Docker dashboards let you search for an image and create a 
 ```
 docker run -d --name storypath-roller --restart unless-stopped \
   -e DISCORD_TOKEN=your-token-here \
+  -e TZ=America/New_York \
   -v /path/to/storypath-data:/data \
   avsamano/storypath-roller:latest
 ```
@@ -58,10 +60,13 @@ docker run -d --name storypath-roller --restart unless-stopped \
 | Variable | Needed | What it does |
 | --- | --- | --- |
 | `DISCORD_TOKEN` | Yes | The bot's token |
+| `TZ` | No | Your time zone, like `America/New_York`, for log times and away-date reminders. Defaults to UTC |
 | `DEV_GUILD_ID` | No | A server ID where commands appear right away. Without it, commands can take up to an hour to show up the first time |
 | `PUID` / `PGID` | No | The user and group that own the data files. Defaults to 1000. Change them if the bot can't write to the data folder |
 | `LOG_LEVEL` | No | `DEBUG`, `INFO`, `WARNING`, or `ERROR`. Defaults to `INFO` |
 | `STORYPATH_DB` | No | Where the database lives inside the container. Defaults to `/data/storypath.db` |
+
+The image lists `DISCORD_TOKEN`, `TZ`, `PUID`, and `PGID`, so Docker apps that read an image's settings show them when you create the container. Some apps add their own user and group variables too, under names like `UID` or `GROUP_ID`. The bot ignores those.
 
 ## Server Permissions
 
