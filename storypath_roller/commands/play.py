@@ -265,6 +265,19 @@ class PlayCog(commands.Cog):
         await interaction.response.send_message(
             f"{char.sheet.roll_name} regains Inspiration{f' ({reason})' if reason else ''}. Now {res.inspiration}.")
 
+    @inspiration.command(name="set", description="Set a character's current Inspiration (SG)")
+    @app_commands.autocomplete(character=character_autocomplete)
+    async def inspiration_set(self, interaction: discord.Interaction, character: str, value: app_commands.Range[int, 0, 10]):
+        ctx = await context(interaction)
+        require_sg(ctx)
+        char = await pick_character(ctx, character, for_roll=False)
+        res = await ctx.store.resources(char, ctx.session)
+        old = res.inspiration
+        res.inspiration = min(value, char.sheet.inspiration)
+        await ctx.store.save_resources(res)
+        await interaction.response.send_message(
+            f"{char.sheet.roll_name}'s Inspiration is now {res.inspiration} (was {old}).", ephemeral=True)
+
     @app_commands.command(name="gift", description="Use a Gift and spend its Inspiration")
     @app_commands.guild_only()
     @app_commands.autocomplete(gift=gift_autocomplete, character=character_autocomplete)
@@ -280,7 +293,8 @@ class PlayCog(commands.Cog):
         res.inspiration -= g.cost
         await ctx.store.save_resources(res)
         public_name = "a secret Gift" if g.secret else g.name
-        text = f"✨ {char.sheet.roll_name} uses {public_name} ({g.cost} Inspiration, {res.inspiration} left)."
+        cost_note = f" ({g.cost} Inspiration, {res.inspiration} left)" if g.cost else ""
+        text = f"✨ {char.sheet.roll_name} uses {public_name}{cost_note}."
         if note:
             text += f" {note}"
         if not g.secret and g.effect:

@@ -372,7 +372,10 @@ class Store:
                 owners.add(c.owner_id)
         return len(owners)
 
-    async def start_session(self, thread_id: int, game_channel_id: int, kind: str, cast_ids: list[int]) -> Session:
+    async def start_session(self, thread_id: int, game_channel_id: int, kind: str, cast_ids: list[int],
+                            momentum: int | None = None, refill: bool = True) -> Session:
+        """Start a session. `momentum` sets the current pool when joining a thread already in play,
+        and `refill=False` keeps everyone's current Inspiration instead of refilling it."""
         sid = await self._run(
             "INSERT INTO sessions(thread_id, game_channel_id, kind, momentum, start_momentum, cast_ids, created_at) "
             "VALUES (?,?,?,?,?,?,?)",
@@ -381,8 +384,10 @@ class Store:
         session = await self.get_session(sid)
         players = await self.counted_players(session)
         start = M.starting_pool(players)
-        await self._run("UPDATE sessions SET momentum=?, start_momentum=? WHERE id=?", (start, start, sid))
-        await self.refill_inspiration(await self.get_session(sid))
+        current = start if momentum is None else max(momentum, 0)
+        await self._run("UPDATE sessions SET momentum=?, start_momentum=? WHERE id=?", (current, start, sid))
+        if refill:
+            await self.refill_inspiration(await self.get_session(sid))
         return await self.get_session(sid)
 
     async def end_session(self, session_id: int) -> None:

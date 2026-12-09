@@ -51,7 +51,7 @@ Some Edges let you reroll, such as Weak Spots. Press Reroll on your result and n
 
 ## Inspiration and Gifts
 
-`/gift` lists your Gifts. Picking one takes its Inspiration cost and posts that you used it. Gifts marked secret post without their name. `/inspiration spend` covers Dramatic Editing, Extraordinary Effort, Talented Defense, and anything else. `/inspiration show` shows what you have left and your injury boxes.
+`/gift` lists your Gifts. Picking one takes its Inspiration cost, if it has one, and posts that you used it. A Gift that adds Enhancement also shows in the roll panel's Bonuses list. Gifts marked secret post without their name. `/inspiration spend` covers Dramatic Editing, Extraordinary Effort, Talented Defense, and anything else. `/inspiration show` shows what you have left and your injury boxes.
 
 ## Injuries
 

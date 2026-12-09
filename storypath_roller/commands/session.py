@@ -81,7 +81,7 @@ class SessionCog(commands.Cog):
     session = app_commands.Group(name="session", description="Session threads (SG)", guild_only=True)
     scene = app_commands.Group(name="scene", description="Scenes (SG)", guild_only=True)
 
-    async def _start(self, interaction: discord.Interaction, kind: str):
+    async def _start(self, interaction: discord.Interaction, kind: str, momentum: int | None, refill: bool):
         ctx = await context(interaction)
         require_sg(ctx)
         if not isinstance(interaction.channel, discord.Thread):
@@ -89,22 +89,34 @@ class SessionCog(commands.Cog):
         if ctx.session:
             raise UserError("This thread already has a session. End it first with /session end.")
         chars = await ctx.store.characters(ctx.game.channel_id, ["active"])
-        session = await ctx.store.start_session(interaction.channel.id, ctx.game.channel_id, kind, [c.id for c in chars])
+        session = await ctx.store.start_session(interaction.channel.id, ctx.game.channel_id, kind,
+                                                [c.id for c in chars], momentum=momentum, refill=refill)
         names = ", ".join(c.sheet.roll_name for c in chars) or "nobody yet"
         word = "Practice session" if kind == "practice" else "Session"
-        extra = " Inspiration, injuries, and other changes stay in this thread." if kind == "practice" else ""
-        await interaction.response.send_message(
-            f"🎬 {word} started. Momentum {session.momentum}. Cast: {names}. Inspiration refilled.{extra}")
+        parts = [f"🎬 {word} started. Momentum {session.momentum}. Cast: {names}."]
+        parts.append("Inspiration refilled." if refill else "Inspiration kept where it was.")
+        if kind == "practice":
+            parts.append("Inspiration, injuries, and other changes stay in this thread.")
+        await interaction.response.send_message(" ".join(parts))
         await update_pin(self.bot, session)
         await sg_log(ctx, ctx.game, f"{word} started in <#{interaction.channel.id}> with {names}.")
 
+    START_HELP = {
+        "momentum": "Leave blank for a fresh pool. When joining a thread already in play, set the pool it has now.",
+        "refill_inspiration": "Refill everyone's Inspiration. Turn off when joining a thread already in play.",
+    }
+
     @session.command(name="start", description="Start a canon session in this thread")
-    async def start(self, interaction: discord.Interaction):
-        await self._start(interaction, "canon")
+    @app_commands.describe(**START_HELP)
+    async def start(self, interaction: discord.Interaction, momentum: app_commands.Range[int, 0, 99] | None = None,
+                    refill_inspiration: bool = True):
+        await self._start(interaction, "canon", momentum, refill_inspiration)
 
     @session.command(name="practice", description="Start a practice session. Changes to characters stay in this thread.")
-    async def practice(self, interaction: discord.Interaction):
-        await self._start(interaction, "practice")
+    @app_commands.describe(**START_HELP)
+    async def practice(self, interaction: discord.Interaction, momentum: app_commands.Range[int, 0, 99] | None = None,
+                       refill_inspiration: bool = True):
+        await self._start(interaction, "practice", momentum, refill_inspiration)
 
     @session.command(name="cast", description="Add or remove a character from this session")
     @app_commands.choices(action=[app_commands.Choice(name="Add", value="add"), app_commands.Choice(name="Remove", value="remove")])

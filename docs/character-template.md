@@ -18,12 +18,16 @@ The bot rejects a file with a missing Attribute, an unknown Skill, or a rating o
 - **Attributes and Skills** build every pool. All nine Attributes and all sixteen Skills need a number, even if it's 0.
 - **Tier** sets the target number.
 - **Stamina** builds the injury track.
-- **Anything with an `enhancement` value** shows up in the roll panel's Bonuses list. That covers Edges, gear, weapons, and Path contacts. Specialties work out their own value.
-- **Gifts and Skill Tricks** carry their Inspiration or Momentum cost, so using one takes the right amount.
+- **Anything with an `enhancement` value** shows up in the roll panel's Bonuses list. That covers Edges, Gifts, gear, weapons, and Path contacts. Specialties work out their own value.
+- **Gifts and Skill Tricks** carry their Inspiration or Momentum cost, so using one takes the right amount. A Gift with no cost listed is free. A Skill Trick with no cost listed costs 1 Momentum, as the book says.
 - **Quick rolls** are saved pools that sit at the top of the roll panel. Their `skill` can also be a Path name.
 - **`secret: true`** on any item hides it from other players. Only you and the SG see it.
 
 Everything else, such as concept, aspirations, and notes, shows on `/sheet view` but doesn't affect rolls.
+
+## Sheets With Less Detail
+
+A sheet only needs a name, all nine Attributes, and all sixteen Skills to load. Everything else is optional. Leave out what your sheet doesn't have, and the bot works with what's there. For example, a Path with no Skills listed still works for connection rolls, and an Edge with no `enhancement` still shows on the sheet but stays out of the Bonuses list.
 
 ## Translating With AI
 
@@ -109,7 +113,9 @@ skill_tricks:
 gifts:
   - name: ""
     keyword: ""
-    inspiration: 1
+    inspiration: 1    # 0 or blank for a Gift with no cost
+    enhancement:      # Blank if it doesn't add to rolls
+    applies_to: ""
     effect: ""
 
 facets:

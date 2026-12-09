@@ -46,7 +46,8 @@ async def gift_autocomplete(interaction: discord.Interaction, current: str) -> l
     for c in chars:
         for g in c.sheet.gifts:
             if current.lower() in g.name.lower():
-                out.append(app_commands.Choice(name=f"{g.name} ({g.cost} Inspiration)"[:100], value=g.name))
+                cost = f" ({g.cost} Inspiration)" if g.cost else " (free)"
+                out.append(app_commands.Choice(name=f"{g.name}{cost}"[:100], value=g.name))
     return out[:25]
 
 

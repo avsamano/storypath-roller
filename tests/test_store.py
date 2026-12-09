@@ -99,3 +99,15 @@ def test_sg_decision():
     assert not decide([Grant(10, True, True), Grant(5, False, False)], 5, {10})  # member deny wins
     assert decide([Grant(5, False, True)], 5, set())
     assert not decide([], 5, {10})
+
+
+async def test_session_can_join_a_thread_in_play(store):
+    a = await add_char(store, 1, "Ana One")
+    b = await add_char(store, 2, "Bea Two")
+    res = await store.resources(a, None)
+    res.inspiration = 1
+    await store.save_resources(res)
+    session = await store.start_session(THREAD, GAME, "practice", [a.id, b.id], momentum=5, refill=False)
+    assert session.momentum == 5 and session.start_momentum == 2
+    fresh = await store.get_character(a.id)
+    assert (await store.resources(fresh, session)).inspiration == 1

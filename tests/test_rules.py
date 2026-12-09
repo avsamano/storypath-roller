@@ -170,3 +170,60 @@ def test_public_view_hides_secrets():
     assert len(public["paths"]) == 2
     private = S.public_view(sheet, include_secret=True)
     assert any(e["name"] == "Covert" for e in private["edges"])
+
+
+SPARSE = """
+character:
+  name: Sam Sparse
+attributes: {intellect: 2, cunning: 2, resolve: 2, might: 2, dexterity: 2, stamina: 2, presence: 2, manipulation: 2, composure: 2}
+skills:
+  Aim: 1
+  Athletics: 1
+  Close Combat: 1
+  Command: 0
+  Culture: 0
+  Empathy: 2
+  Enigmas: 3
+  Humanities: 0
+  Integrity: 0
+  Larceny: 0
+  Medicine: 0
+  Persuasion: 1
+  Pilot: 0
+  Science: 0
+  Survival: 0
+  Technology: "1"
+"""
+
+
+def test_sparse_sheet_loads_with_defaults():
+    sheet = S.parse(SPARSE)
+    assert sheet.roll_name == "Sam Sparse"
+    assert sheet.skills["close_combat"] == 1 and sheet.skills["technology"] == 1
+    assert sheet.bonuses == [] and sheet.gifts == [] and sheet.paths == []
+    assert sheet.inspiration == 0 and sheet.defense == 1 and sheet.target == 8
+    assert sheet.injury_track() == ["bruised", "injured", "maimed"]
+
+
+def test_gifts_free_by_default_and_can_add_bonuses():
+    text = SPARSE + """
+gifts:
+  - name: Cold Read
+    enhancement: 2
+    applies_to: rapport
+  - name: Plot Twist
+    inspiration: 1
+    enhancement: 2
+  - name: Destined for Damage
+    inspiration: 1
+quick_rolls:
+  - name: Interview
+    attribute: cunning
+    skill: empathy
+    bonuses: [Cold Read]
+"""
+    sheet = S.parse(text)
+    assert [(g.name, g.cost) for g in sheet.gifts] == [("Cold Read", 0), ("Plot Twist", 1), ("Destined for Damage", 1)]
+    assert sheet.bonus("Cold Read").value == 2 and sheet.bonus("Cold Read").kind == "gift"
+    assert "spend 1 Inspiration" in sheet.bonus("Plot Twist").applies_to
+    assert sheet.bonus("Destined for Damage") is None

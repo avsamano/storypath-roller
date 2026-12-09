@@ -285,13 +285,6 @@ def from_dict(data: dict) -> Sheet:
             value = _int(value, f"{section} entry {i} enhancement", problems, 0, 10)
             bonuses.append(Bonus(str(item["name"]).strip(), value, kind, str(item.get("applies_to") or "").strip(), bool(item.get("secret"))))
 
-    seen: set[str] = set()
-    for b in bonuses:
-        key = norm(b.name)
-        if key in seen:
-            problems.append(f"Two bonuses are both called {b.name}. Give them different names.")
-        seen.add(key)
-
     tricks = []
     for i, item in _items(data, "skill_tricks", problems):
         tricks.append(Cost(
@@ -302,11 +295,24 @@ def from_dict(data: dict) -> Sheet:
 
     gifts = []
     for i, item in _items(data, "gifts", problems):
-        gifts.append(Cost(
-            str(item["name"]).strip(),
-            _int(item.get("inspiration"), f"Gift {item.get('name')} inspiration", problems, 0, 10, default=1),
-            str(item.get("effect") or ""), "", bool(item.get("secret")),
-        ))
+        gname = str(item["name"]).strip()
+        # A Gift with no cost listed is treated as free, like a passive bonus.
+        cost = _int(item.get("inspiration"), f"Gift {gname} inspiration", problems, 0, 10, default=0)
+        gifts.append(Cost(gname, cost, str(item.get("effect") or ""), "", bool(item.get("secret"))))
+        value = item.get("enhancement")
+        if value not in (None, "", 0):
+            value = _int(value, f"Gift {gname} enhancement", problems, 0, 10)
+            note = str(item.get("applies_to") or "").strip()
+            if cost:
+                note = f"{note} (Gift, spend {cost} Inspiration with /gift)".strip()
+            bonuses.append(Bonus(gname, value, "gift", note, bool(item.get("secret"))))
+
+    seen: set[str] = set()
+    for b in bonuses:
+        key = norm(b.name)
+        if key in seen:
+            problems.append(f"Two bonuses are both called {b.name}. Give them different names.")
+        seen.add(key)
 
     raw_facets = data.get("facets") or {}
     facets = {}

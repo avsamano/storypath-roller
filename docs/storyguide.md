@@ -14,6 +14,16 @@ The SG sets up the game once, starts each session thread, and can override anyth
 
 Rolls outside a session, in the main channel or a thread with no session, use sheets but never change Momentum or characters.
 
+### Joining a Thread Already in Play
+
+A session can start partway through a thread. The bot only tracks what happens after it starts, and earlier posts aren't affected.
+
+1. Have each player import their sheet with `/sheet import`.
+2. Run `/session start` or `/session practice` with `momentum` set to the pool the thread has now, and `refill_inspiration` turned off.
+3. Match anything else to where the thread stands. `/inspiration set` sets a character's current Inspiration, and players use `/injury take` for any injuries they already have.
+
+If the thread is private, add the bot to it first by mentioning it in the thread, so it can post there.
+
 ## Roll Requests
 
 `/request` asks a character to roll. You set the pool, Difficulty, Complication, and a note, and the bot posts it with a Roll button only that player can press. Pressing it opens their panel already filled in, so they can add bonuses before rolling. They can't change the Difficulty or Complication you set.
@@ -31,7 +41,7 @@ Rolls outside a session, in the main channel or a thread with no session, use sh
 - The bot adds 1 Momentum on each failure and 2 on each botch, and posts an Undo button in your SG log. Use it when you give a different Consolation.
 - `/momentum add` with a reason covers the book's other sources, such as 1 Momentum when a Condition causes a failure or gets resolved early. A negative amount takes Momentum away.
 - `/momentum undo` reverses the last change to the pool.
-- `/inspiration give` returns Inspiration as a Consolation, or for rest or flux exposure.
+- `/inspiration give` returns Inspiration as a Consolation, or for rest or flux exposure. `/inspiration set` sets the exact amount.
 - Your approval or veto settles any Momentum vote right away, and `/game settings` changes how long a vote waits before silence counts as a yes.
 
 ## Initiative
@@ -52,7 +62,7 @@ Rolls outside a session, in the main channel or a thread with no session, use sh
 | `/scene new` | Starts a scene and returns 1 Inspiration to each character in the cast |
 | `/request` | Asks one to three characters to roll |
 | `/momentum add`, `set`, `reset`, `undo` | Changes the pool by hand |
-| `/inspiration give` | Returns Inspiration to a character |
+| `/inspiration give` / `/inspiration set` | Returns Inspiration, or sets a character's current amount |
 | `/initiative all` | Rolls initiative for the scene |
 | `/roster list`, `set`, `owner` | Changes character status and ownership |
 | `/sheet import`, `edit` | Imports or edits any sheet, including NPCs |
