@@ -1,0 +1,410 @@
+"""Load and check character sheets written in the Storypath Roller template."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import yaml
+
+from .dice import TARGET_BY_TIER
+
+ATTRIBUTES = [
+    "intellect", "cunning", "resolve",
+    "might", "dexterity", "stamina",
+    "presence", "manipulation", "composure",
+]
+SKILLS = [
+    "aim", "athletics", "close_combat", "command", "culture", "empathy", "enigmas",
+    "humanities", "integrity", "larceny", "medicine", "persuasion", "pilot", "science",
+    "survival", "technology",
+]
+FACETS = ["destructive", "intuitive", "reflective"]
+INJURY_PENALTY = {"bruised": 1, "injured": 2, "maimed": 4}  # p. 106
+MAX_FILE_BYTES = 100_000
+
+
+def display(key: str) -> str:
+    return key.replace("_", " ").title()
+
+
+def norm(text: Any) -> str:
+    return str(text or "").strip().lower().replace(" ", "_").replace("-", "_")
+
+
+class SheetError(Exception):
+    """A sheet couldn't be loaded. `problems` lists every issue found."""
+
+    def __init__(self, problems: list[str]):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+@dataclass
+class Bonus:
+    name: str
+    value: int
+    kind: str  # specialty, edge, gear, weapon, contact
+    applies_to: str = ""
+    secret: bool = False
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} +{self.value}"
+
+
+@dataclass
+class Path:
+    name: str
+    type: str
+    rating: int
+    skills: list[str]
+    contact: dict
+    secret: bool = False
+
+
+@dataclass
+class Cost:
+    name: str
+    cost: int
+    effect: str = ""
+    skill: str = ""
+    secret: bool = False
+
+
+@dataclass
+class QuickRoll:
+    name: str
+    attribute: str
+    skill: str  # a skill key, or "path:<name>"
+    bonuses: list[str]
+    note: str = ""
+
+
+@dataclass
+class Sheet:
+    name: str
+    short_name: str
+    tier: str
+    concept: str
+    image: str
+    attributes: dict[str, int]
+    skills: dict[str, int]
+    specialties: list[tuple[str, str]]  # (skill, name)
+    paths: list[Path]
+    bonuses: list[Bonus]
+    skill_tricks: list[Cost]
+    gifts: list[Cost]
+    facets: dict[str, int]
+    inspiration: int
+    defense: int
+    quick_rolls: list[QuickRoll]
+    raw: dict
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def target(self) -> int:
+        return TARGET_BY_TIER.get(self.tier, 8)
+
+    @property
+    def roll_name(self) -> str:
+        return self.short_name or self.name
+
+    def injury_track(self) -> list[str]:
+        """Bruised, Injured, Maimed, plus an Injured box at Stamina 3 and a Bruised box at Stamina 5 (p. 106)."""
+        stamina = self.attributes.get("stamina", 1)
+        track = ["bruised"]
+        if stamina >= 5:
+            track.append("bruised")
+        track.append("injured")
+        if stamina >= 3:
+            track.append("injured")
+        track.append("maimed")
+        return track
+
+    def path(self, name: str) -> Path | None:
+        for p in self.paths:
+            if norm(p.name) == norm(name):
+                return p
+        return None
+
+    def trait_value(self, key: str) -> int | None:
+        key = norm(key)
+        if key in self.attributes:
+            return self.attributes[key]
+        if key in self.skills:
+            return self.skills[key]
+        if key.startswith("path:"):
+            p = self.path(key[5:])
+            return p.rating if p else None
+        p = self.path(key)
+        return p.rating if p else None
+
+    def bonus(self, name: str) -> Bonus | None:
+        for b in self.bonuses:
+            if norm(b.name) == norm(name):
+                return b
+        return None
+
+    def gift(self, name: str) -> Cost | None:
+        for g in self.gifts:
+            if norm(g.name) == norm(name):
+                return g
+        return None
+
+    def skill_trick(self, name: str) -> Cost | None:
+        for t in self.skill_tricks:
+            if norm(t.name) == norm(name):
+                return t
+        return None
+
+
+def specialty_value(skill_rating: int) -> int:
+    """1 Enhancement at 3 dots, plus 1 for each dot above 3 (p. 45)."""
+    return max(1, skill_rating - 2)
+
+
+def _int(value: Any, where: str, problems: list[str], low: int, high: int, default: int | None = None) -> int:
+    if value is None or value == "":
+        if default is not None:
+            return default
+        problems.append(f"{where} needs a number from {low} to {high}.")
+        return low
+    if isinstance(value, bool) or not isinstance(value, int):
+        try:
+            value = int(str(value).strip())
+        except ValueError:
+            problems.append(f"{where} should be a number, not {value!r}.")
+            return low
+    if not low <= value <= high:
+        problems.append(f"{where} is {value}, but it must be from {low} to {high}.")
+        return min(max(value, low), high)
+    return value
+
+
+def _list(value: Any) -> list:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [v for v in value if v not in (None, "", {})]
+    return [value]
+
+
+def _items(data: dict, section: str, problems: list[str]):
+    """Yield (number, entry) for each filled-in entry of a list section."""
+    for i, item in enumerate(_list(data.get(section)), start=1):
+        if not isinstance(item, dict):
+            problems.append(f"{section} entry {i} should have named fields, like name: and skill:.")
+            continue
+        if not str(item.get("name") or "").strip():
+            continue
+        yield i, item
+
+
+def parse(text: str) -> Sheet:
+    if len(text.encode("utf-8")) > MAX_FILE_BYTES:
+        raise SheetError(["The file is too big for a character sheet."])
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" near line {mark.line + 1}" if mark else ""
+        raise SheetError([f"The file isn't valid YAML{where}. Check the indentation and quotes."]) from exc
+    if not isinstance(data, dict):
+        raise SheetError(["The file doesn't look like a character template."])
+    return from_dict(data)
+
+
+def from_dict(data: dict) -> Sheet:
+    problems: list[str] = []
+    warnings: list[str] = []
+
+    char = data.get("character") or {}
+    name = str(char.get("name") or "").strip()
+    if not name:
+        problems.append("character.name is empty.")
+    short_name = str(char.get("short_name") or "").strip()
+    tier = norm(char.get("tier") or "talent")
+    if tier not in TARGET_BY_TIER:
+        problems.append(f"character.tier {char.get('tier')!r} isn't one of: {', '.join(t.title() for t in TARGET_BY_TIER)}.")
+        tier = "talent"
+    elif tier != "talent":
+        warnings.append(f"Tier {tier.title()} sets the target number, but powers for that tier aren't supported yet.")
+
+    raw_attrs = {norm(k): v for k, v in (data.get("attributes") or {}).items()}
+    attributes = {}
+    for key in ATTRIBUTES:
+        attributes[key] = _int(raw_attrs.get(key), f"attributes.{key}", problems, 1, 5)
+    for key in raw_attrs:
+        if key not in ATTRIBUTES:
+            problems.append(f"attributes.{key} isn't a Trinity Continuum Attribute.")
+
+    raw_skills = {norm(k): v for k, v in (data.get("skills") or {}).items()}
+    skills = {}
+    for key in SKILLS:
+        skills[key] = _int(raw_skills.get(key), f"skills.{key}", problems, 0, 5)
+    for key in raw_skills:
+        if key not in SKILLS:
+            problems.append(f"skills.{key} isn't a Trinity Continuum Skill.")
+
+    bonuses: list[Bonus] = []
+    specialties: list[tuple[str, str]] = []
+    for i, item in _items(data, "specialties", problems):
+        skill = norm(item.get("skill"))
+        sname = str(item.get("name") or "").strip()
+        if skill not in SKILLS:
+            problems.append(f"specialties entry {i} names skill {item.get('skill')!r}, which isn't a Skill.")
+            continue
+        if skills[skill] < 3:
+            warnings.append(f"Specialty {sname} needs 3 dots in {display(skill)}. It counts as +1 for now.")
+        specialties.append((skill, sname))
+        bonuses.append(Bonus(sname, specialty_value(skills[skill]), "specialty", f"{display(skill)} specialty", bool(item.get("secret"))))
+
+    paths: list[Path] = []
+    for i, item in _items(data, "paths", problems):
+        pname = str(item.get("name") or "").strip()
+        rating = _int(item.get("rating"), f"Path {pname} rating", problems, 1, 5, default=1)
+        pskills = [norm(s) for s in _list(item.get("skills"))]
+        for s in pskills:
+            if s not in SKILLS:
+                problems.append(f"Path {pname} lists {s!r}, which isn't a Skill.")
+        contact = item.get("contact") or {}
+        secret = bool(item.get("secret"))
+        paths.append(Path(pname, norm(item.get("type") or ""), rating, pskills, contact, secret))
+        if isinstance(contact, dict) and str(contact.get("name") or "").strip():
+            value = contact.get("enhancement", 2)
+            value = _int(value, f"Path {pname} contact enhancement", problems, 0, 10, default=2)
+            if value:
+                tag = str(contact.get("tag") or "").strip()
+                bonuses.append(Bonus(str(contact["name"]).strip(), value, "contact", f"when the tag fits: {tag}" if tag else "", secret or bool(contact.get("secret"))))
+
+    for section, kind in (("edges", "edge"), ("gear", "gear"), ("weapons", "weapon")):
+        for i, item in _items(data, section, problems):
+            value = item.get("enhancement")
+            if value in (None, "", 0):
+                continue
+            value = _int(value, f"{section} entry {i} enhancement", problems, 0, 10)
+            bonuses.append(Bonus(str(item["name"]).strip(), value, kind, str(item.get("applies_to") or "").strip(), bool(item.get("secret"))))
+
+    seen: set[str] = set()
+    for b in bonuses:
+        key = norm(b.name)
+        if key in seen:
+            problems.append(f"Two bonuses are both called {b.name}. Give them different names.")
+        seen.add(key)
+
+    tricks = []
+    for i, item in _items(data, "skill_tricks", problems):
+        tricks.append(Cost(
+            str(item["name"]).strip(),
+            _int(item.get("momentum"), f"Skill Trick {item.get('name')} momentum", problems, 0, 10, default=1),
+            str(item.get("effect") or ""), norm(item.get("skill")), bool(item.get("secret")),
+        ))
+
+    gifts = []
+    for i, item in _items(data, "gifts", problems):
+        gifts.append(Cost(
+            str(item["name"]).strip(),
+            _int(item.get("inspiration"), f"Gift {item.get('name')} inspiration", problems, 0, 10, default=1),
+            str(item.get("effect") or ""), "", bool(item.get("secret")),
+        ))
+
+    raw_facets = data.get("facets") or {}
+    facets = {}
+    for key in FACETS:
+        value = raw_facets.get(key)
+        if isinstance(value, dict):
+            value = value.get("rating")
+        facets[key] = _int(value, f"facets.{key}", problems, 0, 5, default=0)
+
+    inspiration = _int(data.get("inspiration"), "inspiration", problems, 0, 10, default=0)
+    defense = _int(data.get("defense"), "defense", problems, 1, 10, default=1)
+
+    quick_rolls = []
+    for i, item in _items(data, "quick_rolls", problems):
+        qname = str(item["name"]).strip()
+        attr = norm(item.get("attribute"))
+        skill = norm(item.get("skill"))
+        if attr not in ATTRIBUTES:
+            problems.append(f"Quick roll {qname} needs an Attribute, not {item.get('attribute')!r}.")
+        if skill not in SKILLS:
+            if any(norm(p.name) == skill for p in paths):
+                skill = "path:" + skill
+            else:
+                problems.append(f"Quick roll {qname} needs a Skill or Path name, not {item.get('skill')!r}.")
+        names = []
+        for bname in _list(item.get("bonuses")):
+            if norm(bname) not in seen:
+                problems.append(f"Quick roll {qname} uses bonus {bname!r}, which isn't on the sheet.")
+            names.append(str(bname))
+        quick_rolls.append(QuickRoll(qname, attr, skill, names, str(item.get("note") or "")))
+
+    if problems:
+        raise SheetError(problems)
+    return Sheet(
+        name=name, short_name=short_name, tier=tier, concept=str(char.get("concept") or ""),
+        image=str(char.get("image") or ""), attributes=attributes, skills=skills,
+        specialties=specialties, paths=paths, bonuses=bonuses, skill_tricks=tricks, gifts=gifts,
+        facets=facets, inspiration=inspiration, defense=defense, quick_rolls=quick_rolls,
+        raw=data, warnings=warnings,
+    )
+
+
+def parse_pool(text: str, sheet: Sheet | None) -> tuple[str, int, str | None, str | None]:
+    """Read a typed pool like "Presence + Persuasion", "7", or "The Family + Presence".
+
+    Returns (label, dice, attribute_key, skill_key). Raises SheetError when a trait is unknown.
+    """
+    text = (text or "").strip()
+    if not text:
+        raise SheetError(["Give a pool, like Presence + Persuasion or 7."])
+    if text.isdigit():
+        return (f"{int(text)} dice", int(text), None, None)
+    parts = [p.strip() for p in text.replace("+", ",").split(",") if p.strip()]
+    if sheet is None:
+        raise SheetError(["Named traits need a character with a sheet. Use a number for a plain pool."])
+    total = 0
+    labels = []
+    attr = skill = None
+    for part in parts:
+        if part.lstrip("-").isdigit():
+            total += int(part)
+            labels.append(part)
+            continue
+        key = norm(part)
+        value = sheet.trait_value(key)
+        if value is None:
+            raise SheetError([f"{part} isn't an Attribute, Skill, or Path on {sheet.roll_name}'s sheet."])
+        total += value
+        if key in ATTRIBUTES:
+            attr = key
+            labels.append(display(key))
+        elif key in SKILLS:
+            skill = key
+            labels.append(display(key))
+        else:
+            p = sheet.path(key.removeprefix("path:"))
+            skill = "path:" + norm(p.name)
+            labels.append(p.name)
+    return (" + ".join(labels), max(total, 0), attr, skill)
+
+
+def public_view(sheet: Sheet, include_secret: bool) -> dict:
+    """The sheet's raw data with secret items removed when needed."""
+
+    def strip(value):
+        if isinstance(value, dict):
+            if value.get("secret") and not include_secret:
+                return None
+            out = {}
+            for k, v in value.items():
+                if k == "secret":
+                    continue
+                s = strip(v)
+                if s is not None:
+                    out[k] = s
+            return out
+        if isinstance(value, list):
+            return [s for s in (strip(v) for v in value) if s is not None]
+        return value
+
+    return strip(sheet.raw)

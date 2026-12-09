@@ -1,0 +1,723 @@
+"""Buttons, menus, and the roll panel."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+
+import discord
+
+from . import dice, momentum as M
+from .core import (
+    Ctx, UserError, add_momentum, context, injury_penalty, momentum_status, pay_consolation, post_roll,
+    refresh_roll_message, settle_vote, sg_log, trait_label, update_pin,
+)
+from .db import Character, Resources
+from .permissions import is_sg
+from .sheet import ATTRIBUTES, FACETS, SKILLS, display, norm
+
+log = logging.getLogger(__name__)
+PANEL_TIMEOUT = 15 * 60
+
+
+async def say(interaction: discord.Interaction, text: str) -> None:
+    if interaction.response.is_done():
+        await interaction.followup.send(text, ephemeral=True)
+    else:
+        await interaction.response.send_message(text, ephemeral=True)
+
+
+async def guarded(interaction: discord.Interaction, coro) -> None:
+    try:
+        await coro
+    except UserError as exc:
+        await say(interaction, str(exc))
+    except Exception:
+        log.exception("Button failed")
+        await say(interaction, "Something went wrong. The error is in the bot's log.")
+
+
+# Roll panel
+
+@dataclass
+class PanelState:
+    char_id: int
+    attribute: str | None = None
+    skill: str | None = None
+    bonuses: list[str] = field(default_factory=list)
+    facet: str | None = None
+    enh: int = 0
+    dice: int = 0
+    momentum: int = 0
+    difficulty: int | None = None
+    complication: int = 0
+    again: int = 10
+    injury: bool = False
+    note: str = ""
+    page: str = "main"
+    bonus_page: int = 0
+    quick: str | None = None
+    request_id: int | None = None
+    locked: bool = False  # Difficulty and Complication set by the SG
+    hidden: bool = False
+    opposed: tuple[str, int] | None = None
+
+
+class RollPanel(discord.ui.View):
+    def __init__(self, ctx: Ctx, char: Character, res: Resources, state: PanelState):
+        super().__init__(timeout=PANEL_TIMEOUT)
+        self.ctx = ctx
+        self.char = char
+        self.res = res
+        self.state = state
+        self.owner_id = ctx.user.id
+        self.rebuild()
+
+    @property
+    def sheet(self):
+        return self.char.sheet
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return interaction.user.id == self.owner_id
+
+    def max_momentum(self) -> int:
+        return M.max_spend(self.ctx.session.momentum) if self.ctx.session else 0
+
+    def spec(self) -> dice.RollSpec:
+        s, sheet = self.state, self.sheet
+        if not s.attribute or not s.skill:
+            raise UserError("Pick an Attribute and a Skill first.")
+        pool = sheet.trait_value(s.attribute) + sheet.trait_value(s.skill) + s.dice
+        label = f"{trait_label(s.attribute, sheet)} + {trait_label(s.skill, sheet)}"
+        if s.dice:
+            label += f" {'+' if s.dice > 0 else '−'} {abs(s.dice)}"
+        enh, notes = s.enh, []
+        if s.enh:
+            notes.append(f"+{s.enh}" if s.enh > 0 else str(s.enh))
+        for name in s.bonuses:
+            b = sheet.bonus(name)
+            if b:
+                enh += b.value
+                notes.append(b.label)
+        comps, comp_notes = [], []
+        if s.complication:
+            comps.append(s.complication)
+            comp_notes.append(f"+{s.complication} set")
+        pen = injury_penalty(self.res)
+        if s.injury and pen:
+            comps.append(pen[0])
+            comp_notes.append(pen[1])
+        return dice.RollSpec(
+            label=label, pool=max(pool, 0), target=sheet.target, again=s.again, enhancement=enh,
+            enhancement_notes=notes, difficulty=s.difficulty if s.difficulty is not None else 1,
+            difficulty_hidden=s.hidden, complications=comps, complication_notes=comp_notes,
+            momentum=s.momentum, note=s.note,
+        )
+
+    def embed(self) -> discord.Embed:
+        s = self.state
+        e = discord.Embed(title=f"Roll for {self.sheet.roll_name}", color=discord.Color.dark_teal())
+        try:
+            spec = self.spec()
+            facet = self.sheet.facets.get(s.facet, 0) if s.facet else 0
+            lines = [f"**{spec.label}**: {spec.pool} dice"]
+            if s.momentum:
+                lines[0] += f" + {s.momentum} Momentum dice"
+            if spec.enhancement or facet:
+                lines.append(f"Enhancement +{spec.enhancement + facet}" + (f" (includes {s.facet.title()} Facet, costs 1 Inspiration)" if facet else ""))
+            if s.hidden:
+                lines.append("Difficulty set by the SG")
+            else:
+                lines.append(f"Difficulty {spec.difficulty}" + ("" if s.difficulty is not None else " (not set)"))
+            if spec.complications:
+                lines.append("Complications " + ", ".join(f"+{c}" for c in spec.complications))
+            if s.again != 10:
+                lines.append(f"{s.again}-again")
+            if s.opposed:
+                lines.append(f"Opposed by {s.opposed[0]}")
+            if s.note:
+                lines.append(f"*{s.note}*")
+            e.description = "\n".join(lines)
+        except UserError:
+            e.description = "Pick an Attribute and a Skill, or a saved roll."
+        info = [f"Inspiration {self.res.inspiration}"]
+        if self.ctx.session:
+            info.append(f"Momentum pool {self.ctx.session.momentum}, spend up to {self.max_momentum()}")
+        else:
+            info.append("No session here, so no Momentum")
+        e.set_footer(text=" · ".join(info) + (" · More options on the next page" if s.page == "main" else ""))
+        return e
+
+    def rebuild(self) -> None:
+        self.clear_items()
+        s, sheet = self.state, self.sheet
+        if s.page == "main":
+            row = 0
+            if sheet.quick_rolls:
+                self.add_item(QuickSelect(self, row))
+                row += 1
+            self.add_item(AttributeSelect(self, row))
+            self.add_item(SkillSelect(self, row + 1))
+            r = row + 2
+            self.add_item(Step(self, "enh", -1, "Enh −", r))
+            self.add_item(Step(self, "enh", +1, "Enh +", r))
+            self.add_item(Step(self, "momentum", -1, "Mom −", r, disabled=not self.ctx.session))
+            self.add_item(Step(self, "momentum", +1, "Mom +", r, disabled=not self.ctx.session))
+            self.add_item(PageButton(self, "more", "More ▸", r))
+            self.add_actions(r + 1)
+        else:
+            if sheet.bonuses:
+                self.add_item(BonusSelect(self, 0))
+            self.add_item(FacetSelect(self, 1))
+            self.add_item(Step(self, "dice", -1, "Dice −", 2))
+            self.add_item(Step(self, "dice", +1, "Dice +", 2))
+            self.add_item(Step(self, "difficulty", -1, "Diff −", 2, disabled=s.locked))
+            self.add_item(Step(self, "difficulty", +1, "Diff +", 2, disabled=s.locked))
+            self.add_item(AgainButton(self, 2))
+            self.add_item(Step(self, "complication", -1, "Comp −", 3, disabled=s.locked))
+            self.add_item(Step(self, "complication", +1, "Comp +", 3, disabled=s.locked))
+            if self.res.injuries:
+                self.add_item(InjuryToggle(self, 3))
+            if len(sheet.bonuses) > 25:
+                self.add_item(BonusPageButton(self, 3))
+            self.add_item(PageButton(self, "main", "◂ Back", 3))
+            self.add_actions(4)
+
+    def add_actions(self, row: int) -> None:
+        self.add_item(RollButton(self, row))
+        self.add_item(NoteButton(self, row))
+        self.add_item(CancelButton(self, row))
+
+    async def refresh(self, interaction: discord.Interaction) -> None:
+        self.rebuild()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+
+class QuickSelect(discord.ui.Select):
+    def __init__(self, panel: RollPanel, row: int):
+        options = [
+            discord.SelectOption(label=q.name[:100], value=str(i), default=panel.state.quick == str(i),
+                                 description=f"{display(q.attribute)} + {trait_label(q.skill, panel.sheet)}"[:100])
+            for i, q in enumerate(panel.sheet.quick_rolls[:25])
+        ]
+        super().__init__(placeholder="Saved roll", options=options, row=row)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        s = self.panel.state
+        q = self.panel.sheet.quick_rolls[int(self.values[0])]
+        s.quick, s.attribute, s.skill = self.values[0], q.attribute, q.skill
+        s.bonuses = [b.name for b in (self.panel.sheet.bonus(n) for n in q.bonuses) if b]
+        if q.note and not s.note:
+            s.note = q.note
+        await self.panel.refresh(interaction)
+
+
+class AttributeSelect(discord.ui.Select):
+    def __init__(self, panel: RollPanel, row: int):
+        sheet = panel.sheet
+        options = [
+            discord.SelectOption(label=f"{display(a)} {sheet.attributes[a]}", value=a, default=panel.state.attribute == a)
+            for a in ATTRIBUTES
+        ]
+        super().__init__(placeholder="Attribute", options=options, row=row)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        self.panel.state.attribute = self.values[0]
+        self.panel.state.quick = None
+        await self.panel.refresh(interaction)
+
+
+class SkillSelect(discord.ui.Select):
+    def __init__(self, panel: RollPanel, row: int):
+        sheet = panel.sheet
+        options = [
+            discord.SelectOption(label=f"{display(k)} {sheet.skills[k]}", value=k, default=panel.state.skill == k)
+            for k in SKILLS
+        ]
+        for p in sheet.paths[: 25 - len(options)]:
+            value = "path:" + norm(p.name)
+            options.append(discord.SelectOption(label=f"Path: {p.name} {p.rating}"[:100], value=value,
+                                                default=panel.state.skill == value))
+        super().__init__(placeholder="Skill or Path", options=options, row=row)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        self.panel.state.skill = self.values[0]
+        self.panel.state.quick = None
+        await self.panel.refresh(interaction)
+
+
+class BonusSelect(discord.ui.Select):
+    def __init__(self, panel: RollPanel, row: int):
+        start = panel.state.bonus_page * 25
+        page = panel.sheet.bonuses[start:start + 25]
+        options = [
+            discord.SelectOption(label=b.label[:100], value=b.name, default=b.name in panel.state.bonuses,
+                                 description=(b.applies_to or b.kind)[:100])
+            for b in page
+        ]
+        super().__init__(placeholder="Bonuses that apply", options=options, min_values=0, max_values=len(options), row=row)
+        self.panel = panel
+        self.page_names = [b.name for b in page]
+
+    async def callback(self, interaction: discord.Interaction):
+        s = self.panel.state
+        s.bonuses = [n for n in s.bonuses if n not in self.page_names] + list(self.values)
+        await self.panel.refresh(interaction)
+
+
+class FacetSelect(discord.ui.Select):
+    def __init__(self, panel: RollPanel, row: int):
+        options = [discord.SelectOption(label="No Facet", value="none", default=panel.state.facet is None)]
+        for f in FACETS:
+            rating = panel.sheet.facets.get(f, 0)
+            if rating:
+                options.append(discord.SelectOption(
+                    label=f"{f.title()} Facet +{rating}", value=f, default=panel.state.facet == f,
+                    description="Costs 1 Inspiration"))
+        super().__init__(placeholder="Spend Inspiration on a Facet", options=options, row=row,
+                         disabled=len(options) == 1 or panel.res.inspiration < 1)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        self.panel.state.facet = None if self.values[0] == "none" else self.values[0]
+        await self.panel.refresh(interaction)
+
+
+class Step(discord.ui.Button):
+    LIMITS = {"enh": (-10, 20), "dice": (-20, 20), "difficulty": (0, 20), "complication": (0, 10), "momentum": (0, 60)}
+
+    def __init__(self, panel: RollPanel, attr: str, delta: int, label: str, row: int, disabled: bool = False):
+        super().__init__(label=label, style=discord.ButtonStyle.secondary, row=row, disabled=disabled)
+        self.panel, self.attr, self.delta = panel, attr, delta
+
+    async def callback(self, interaction: discord.Interaction):
+        s = self.panel.state
+        current = getattr(s, self.attr)
+        if self.attr == "difficulty" and current is None:
+            current = 1
+        low, high = self.LIMITS[self.attr]
+        if self.attr == "momentum":
+            high = self.panel.max_momentum()
+        setattr(s, self.attr, max(low, min(high, current + self.delta)))
+        await self.panel.refresh(interaction)
+
+
+class AgainButton(discord.ui.Button):
+    def __init__(self, panel: RollPanel, row: int):
+        super().__init__(label=f"{panel.state.again}-again", style=discord.ButtonStyle.secondary, row=row)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        s = self.panel.state
+        s.again = {10: 9, 9: 8, 8: 10}[s.again]
+        await self.panel.refresh(interaction)
+
+
+class InjuryToggle(discord.ui.Button):
+    def __init__(self, panel: RollPanel, row: int):
+        pen = injury_penalty(panel.res)
+        on = panel.state.injury
+        super().__init__(label=f"{'✓ ' if on else ''}{pen[1]} +{pen[0]}", row=row,
+                         style=discord.ButtonStyle.danger if on else discord.ButtonStyle.secondary)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        self.panel.state.injury = not self.panel.state.injury
+        await self.panel.refresh(interaction)
+
+
+class BonusPageButton(discord.ui.Button):
+    def __init__(self, panel: RollPanel, row: int):
+        pages = (len(panel.sheet.bonuses) + 24) // 25
+        super().__init__(label=f"Bonuses {panel.state.bonus_page + 1}/{pages}", row=row)
+        self.panel, self.pages = panel, pages
+
+    async def callback(self, interaction: discord.Interaction):
+        self.panel.state.bonus_page = (self.panel.state.bonus_page + 1) % self.pages
+        await self.panel.refresh(interaction)
+
+
+class PageButton(discord.ui.Button):
+    def __init__(self, panel: RollPanel, page: str, label: str, row: int):
+        super().__init__(label=label, style=discord.ButtonStyle.primary, row=row)
+        self.panel, self.page = panel, page
+
+    async def callback(self, interaction: discord.Interaction):
+        self.panel.state.page = self.page
+        await self.panel.refresh(interaction)
+
+
+class NoteModal(discord.ui.Modal, title="What are you attempting?"):
+    note = discord.ui.TextInput(label="Note", max_length=200, required=False)
+
+    def __init__(self, panel: RollPanel):
+        super().__init__()
+        self.panel = panel
+        self.note.default = panel.state.note
+
+    async def on_submit(self, interaction: discord.Interaction):
+        self.panel.state.note = str(self.note.value or "").strip()
+        await self.panel.refresh(interaction)
+
+
+class NoteButton(discord.ui.Button):
+    def __init__(self, panel: RollPanel, row: int):
+        super().__init__(label="Note", style=discord.ButtonStyle.secondary, row=row)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(NoteModal(self.panel))
+
+
+class CancelButton(discord.ui.Button):
+    def __init__(self, panel: RollPanel, row: int):
+        super().__init__(label="Cancel", style=discord.ButtonStyle.danger, row=row)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        self.panel.stop()
+        await interaction.response.edit_message(content="Roll cancelled.", embed=None, view=None)
+
+
+class RollButton(discord.ui.Button):
+    def __init__(self, panel: RollPanel, row: int):
+        super().__init__(label="Roll", style=discord.ButtonStyle.success, row=row, emoji="🎲")
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        panel = self.panel
+        try:
+            spec = panel.spec()
+        except UserError as exc:
+            await say(interaction, str(exc))
+            return
+        await interaction.response.edit_message(content="Rolling…", embed=None, view=None)
+        panel.stop()
+        ctx = await context(interaction)  # fresh session numbers
+        s = panel.state
+        if s.request_id:
+            req = await ctx.store.get_request(s.request_id)
+            if req and req["used"]:
+                await interaction.edit_original_response(content="That roll request was already used.")
+                return
+        try:
+            await post_roll(ctx, character=panel.char, actor=panel.sheet.roll_name, spec=spec, facet=s.facet,
+                            request_id=s.request_id, opposed=s.opposed)
+        except UserError as exc:
+            await interaction.edit_original_response(content=str(exc))
+            return
+        if s.request_id:
+            await ctx.store.use_request(s.request_id)
+        await interaction.edit_original_response(content="Rolled.")
+
+
+async def open_panel(interaction: discord.Interaction, ctx: Ctx, char: Character, state: PanelState) -> None:
+    res = await ctx.store.resources(char, ctx.session)
+    panel = RollPanel(ctx, char, res, state)
+    await interaction.response.send_message(embed=panel.embed(), view=panel, ephemeral=True)
+
+
+# Buttons on posted messages. These keep working after the bot restarts.
+
+def roll_view(roll_id: int, *, vote_id: int | None, can_spend: bool, can_reroll: bool) -> discord.ui.View | None:
+    view = discord.ui.View(timeout=None)
+    if vote_id:
+        view.add_item(VoteButton(vote_id, "y"))
+        view.add_item(VoteButton(vote_id, "n"))
+    if can_spend:
+        view.add_item(SpendButton(roll_id))
+    if can_reroll:
+        view.add_item(RerollButton(roll_id))
+    return view if view.children else None
+
+
+class VoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:vote:(?P<vid>\d+):(?P<c>[yn])"):
+    def __init__(self, vote_id: int, choice: str):
+        approve = choice == "y"
+        super().__init__(discord.ui.Button(
+            label="Approve Momentum" if approve else "Reject Momentum",
+            style=discord.ButtonStyle.success if approve else discord.ButtonStyle.danger,
+            custom_id=f"sp:vote:{vote_id}:{choice}"))
+        self.vote_id, self.approve = vote_id, approve
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match: re.Match):
+        return cls(int(match["vid"]), match["c"])
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        vote = await bot.store.get_vote(self.vote_id)
+        if vote is None or vote.status != "open":
+            raise UserError("That vote is already closed.")
+        session = await bot.store.get_session(vote.session_id)
+        campaign = bot.get_channel(session.game_channel_id)
+        user = interaction.user
+        if is_sg(user, campaign):
+            await interaction.response.send_message("Done. Your call as SG settles it.", ephemeral=True)
+            await settle_vote(bot, vote.id, "passed" if self.approve else "rejected",
+                              note=f"SG {'approved' if self.approve else 'vetoed'}")
+            return
+        if user.id == vote.requester_id:
+            raise UserError("You asked for this spend, so you already count as a yes.")
+        if user.id not in vote.voters:
+            raise UserError("Only players in this session vote on Momentum.")
+        vote = await bot.store.cast_ballot(vote.id, user.id, self.approve)
+        await interaction.response.send_message("Vote recorded.", ephemeral=True)
+        if not self.approve:
+            await settle_vote(bot, vote.id, "rejected", note=f"{user.display_name} rejected")
+        elif not vote.missing():
+            await settle_vote(bot, vote.id, "passed", note="everyone approved")
+
+
+class SpendButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:spend:(?P<rid>\d+)"):
+    def __init__(self, roll_id: int):
+        super().__init__(discord.ui.Button(label="Spend Momentum", style=discord.ButtonStyle.primary,
+                                           custom_id=f"sp:spend:{roll_id}"))
+        self.roll_id = roll_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["rid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        row = await bot.store.get_roll(self.roll_id)
+        if row["user_id"] != interaction.user.id:
+            raise UserError("Only the player who rolled can add Momentum to it.")
+        payload = json.loads(row["payload"])
+        if payload.get("momentum_status"):
+            raise UserError("This roll already has Momentum on it.")
+        session = await bot.store.get_session(row["session_id"]) if row["session_id"] else None
+        if session is None or not session.active:
+            raise UserError("This roll's session has ended.")
+        limit = M.max_spend(session.momentum)
+        if limit < 1:
+            raise UserError(f"The pool has {session.momentum} Momentum, which is too little to spend.")
+        view = discord.ui.View(timeout=300)
+        view.add_item(SpendAmount(self.roll_id, limit))
+        await interaction.response.send_message(f"Add how much Momentum? Up to {limit}.", view=view, ephemeral=True)
+
+
+class SpendAmount(discord.ui.Select):
+    def __init__(self, roll_id: int, limit: int):
+        options = [discord.SelectOption(label=f"{n} Momentum, {n} extra dice", value=str(n)) for n in range(1, min(limit, 25) + 1)]
+        super().__init__(placeholder="Amount", options=options)
+        self.roll_id = roll_id
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        store = bot.store
+        amount = int(self.values[0])
+        row = await store.get_roll(self.roll_id)
+        payload = json.loads(row["payload"])
+        if payload.get("momentum_status"):
+            raise UserError("This roll already has Momentum on it.")
+        session = await store.get_session(row["session_id"])
+        if amount > M.max_spend(session.momentum):
+            raise UserError("The pool changed. Try a smaller amount.")
+        result = dice.RollResult.from_dict(payload["result"])
+        dice.add_momentum_dice(result, amount)
+        payload["result"] = result.to_dict()
+        payload["momentum_status"] = "pending"
+        # A failure already paid Consolation. That Momentum comes back out while the vote decides.
+        paid = payload.pop("consolation", 0)
+        await store.update_roll(self.roll_id, payload=payload, consolation_paid=False)
+        game = await store.get_game(session.game_channel_id)
+        if paid:
+            await add_momentum(bot, game, session, -paid, f"{row['actor']}'s failure is being revisited with Momentum", None, undo=False)
+        await store.change_momentum(session, -amount, f"{row['actor']} spends {amount} after rolling (pending vote)", interaction.user.id)
+        from .core import voters_for
+        voters = await voters_for(store, session, interaction.user.id)
+        vote = await store.create_vote(session=session, roll_id=self.roll_id, requester_id=interaction.user.id,
+                                       character_id=row["character_id"], amount=amount,
+                                       reason=f"+{amount} dice on {result.spec.label}", voters=voters, hours=game.vote_hours)
+        await store.set_vote_message(vote.id, row["channel_id"], row["message_id"])
+        await interaction.response.edit_message(content="Momentum dice rolled. The vote is on the result.", view=None)
+        await refresh_roll_message(bot, self.roll_id)
+        await update_pin(bot, session)
+        if not voters:
+            await settle_vote(bot, vote.id, "passed", note="no other players to ask")
+
+
+class RerollModal(discord.ui.Modal, title="Reroll"):
+    edge = discord.ui.TextInput(label="Which Edge or ability allows the reroll?", max_length=80)
+
+    def __init__(self, roll_id: int):
+        super().__init__()
+        self.roll_id = roll_id
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        store = bot.store
+        row = await store.get_roll(self.roll_id)
+        if row["rerolled"]:
+            raise UserError("This roll was already rerolled.")
+        payload = json.loads(row["payload"])
+        result = dice.RollResult.from_dict(payload["result"])
+        payload["reroll_of"] = {"base": result.base, "momentum_dice": result.momentum_dice}
+        payload["reroll_edge"] = str(self.edge.value).strip()
+        new = dice.perform(result.spec)
+        payload["result"] = new.to_dict()
+        session = await store.get_session(row["session_id"]) if row["session_id"] else None
+        game = await store.get_game(row["game_channel_id"])
+        paid = payload.pop("consolation", 0)
+        await store.update_roll(self.roll_id, payload=payload, rerolled=True, consolation_paid=False)
+        if paid and session and session.active:
+            await add_momentum(bot, game, session, -paid, f"{row['actor']}'s Consolation removed by a reroll", None, undo=False)
+        await interaction.response.send_message("Rerolled.", ephemeral=True)
+        await refresh_roll_message(bot, self.roll_id)
+        await pay_consolation(bot, game, self.roll_id)
+        await sg_log(bot, game, f"<#{row['channel_id']}>: {row['actor']} rerolled {result.spec.label} using {payload['reroll_edge']}.")
+
+
+class RerollButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:reroll:(?P<rid>\d+)"):
+    def __init__(self, roll_id: int):
+        super().__init__(discord.ui.Button(label="Reroll", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"sp:reroll:{roll_id}"))
+        self.roll_id = roll_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["rid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        bot = interaction.client
+        row = await bot.store.get_roll(self.roll_id)
+        char = await bot.store.get_character(row["character_id"]) if row["character_id"] else None
+        if char is None or (char.owner_id != interaction.user.id and row["user_id"] != interaction.user.id):
+            await say(interaction, "Only the character's player can reroll this.")
+            return
+        if row["rerolled"]:
+            await say(interaction, "This roll was already rerolled.")
+            return
+        vote = await bot.store.vote_for_roll(self.roll_id)
+        if vote and vote.status == "open":
+            await say(interaction, "Wait for the Momentum vote to finish before rerolling.")
+            return
+        await interaction.response.send_modal(RerollModal(self.roll_id))
+
+
+class RequestButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:req:(?P<qid>\d+)"):
+    def __init__(self, request_id: int, label: str = "Roll"):
+        super().__init__(discord.ui.Button(label=label[:80], style=discord.ButtonStyle.success, emoji="🎲",
+                                           custom_id=f"sp:req:{request_id}"))
+        self.request_id = request_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["qid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        from .sheet import parse_pool
+
+        ctx = await context(interaction)
+        req = await ctx.store.get_request(self.request_id)
+        if req is None or req["used"]:
+            raise UserError("That roll request was already used.")
+        char = await ctx.store.get_character(req["character_id"])
+        if char.owner_id != interaction.user.id and not (ctx.sg and char.owner_id is None):
+            raise UserError(f"This request is for {char.sheet.roll_name}'s player.")
+        _, _, attr, skill = parse_pool(req["pool"], char.sheet)
+        state = PanelState(
+            char_id=char.id, attribute=attr, skill=skill, difficulty=req["difficulty"],
+            complication=req["complication"], hidden=bool(req["hidden"]), note=req["note"],
+            request_id=req["id"], locked=True,
+            opposed=(req["opposed_name"], req["opposed_pool"]) if req["opposed_pool"] else None,
+        )
+        if attr is None or skill is None:
+            raise UserError("This request's pool needs an Attribute and a Skill or Path.")
+        await open_panel(interaction, ctx, char, state)
+
+
+class UndoLogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:undo:(?P<lid>\d+)"):
+    def __init__(self, log_id: int):
+        super().__init__(discord.ui.Button(label="Undo", style=discord.ButtonStyle.secondary, custom_id=f"sp:undo:{log_id}"))
+        self.log_id = log_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["lid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        row = await bot.store.get_log(self.log_id)
+        if row is None or row["undone"]:
+            raise UserError("That change was already undone.")
+        session = await bot.store.get_session(row["session_id"])
+        if not is_sg(interaction.user, bot.get_channel(session.game_channel_id)):
+            raise UserError("Only the SG can undo Momentum changes.")
+        await bot.store.change_momentum(session, -row["delta"], f"undo: {row['reason']}", interaction.user.id, cap_applies=False)
+        await bot.store.mark_log_undone(self.log_id)
+        await update_pin(bot, session)
+        await interaction.response.edit_message(content=f"{interaction.message.content}\nUndone by {interaction.user.display_name}.", view=None)
+
+
+class SnapshotUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:snap:(?P<sid>\d+)"):
+    def __init__(self, snap_id: int):
+        super().__init__(discord.ui.Button(label="Undo reset", style=discord.ButtonStyle.secondary, custom_id=f"sp:snap:{snap_id}"))
+        self.snap_id = snap_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["sid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        row = await bot.store._one("SELECT session_id FROM snapshots WHERE id=?", (self.snap_id,))
+        session = await bot.store.get_session(row["session_id"]) if row else None
+        if session is None or not is_sg(interaction.user, bot.get_channel(session.game_channel_id)):
+            raise UserError("Only the SG can undo a reset.")
+        restored = await bot.store.restore_snapshot(self.snap_id)
+        if restored is None:
+            raise UserError("That reset was already undone.")
+        await update_pin(bot, restored)
+        await interaction.response.edit_message(content=f"{interaction.message.content}\nUndone by {interaction.user.display_name}.", view=None)
+
+
+class ArchiveButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:archive:(?P<tid>\d+)"):
+    def __init__(self, thread_id: int):
+        super().__init__(discord.ui.Button(label="Archive thread", style=discord.ButtonStyle.secondary, custom_id=f"sp:archive:{thread_id}"))
+        self.thread_id = thread_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["tid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        thread = interaction.client.get_channel(self.thread_id)
+        if not isinstance(thread, discord.Thread) or not is_sg(interaction.user, thread.parent):
+            await say(interaction, "Only the SG can archive this thread.")
+            return
+        await interaction.response.edit_message(view=None)
+        try:
+            await thread.edit(archived=True)
+        except discord.HTTPException:
+            await say(interaction, "Discord didn't let the bot archive this thread. It needs Manage Threads.")
+
+
+DYNAMIC_ITEMS = [VoteButton, SpendButton, RerollButton, RequestButton, UndoLogButton, SnapshotUndoButton, ArchiveButton]

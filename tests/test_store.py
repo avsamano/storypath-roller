@@ -1,0 +1,101 @@
+from pathlib import Path
+
+import pytest
+
+from storypath_roller import sheet as S
+from storypath_roller.db import Store
+from storypath_roller.permissions import Grant, decide
+
+EXAMPLE = (Path(__file__).parent.parent / "examples" / "mara.yaml").read_text()
+GAME = 100
+THREAD = 200
+
+
+@pytest.fixture
+async def store(tmp_path):
+    s = Store(str(tmp_path / "test.db"))
+    await s.open()
+    await s.setup_game(GAME, 1, 300)
+    yield s
+    await s.close()
+
+
+async def add_char(store, owner, name):
+    text = EXAMPLE.replace("Mara Okafor", name).replace("short_name: Mara", f"short_name: {name.split()[0]}")
+    char, _ = await store.save_character(GAME, owner, S.parse(text), text)
+    return char
+
+
+async def test_session_momentum_counts_players(store):
+    a = await add_char(store, 1, "Ana One")
+    b = await add_char(store, 2, "Bea Two")
+    npc = await add_char(store, None, "Npc Three")
+    assert npc.status == "npc"
+    session = await store.start_session(THREAD, GAME, "canon", [a.id, b.id, npc.id])
+    assert session.momentum == 2 and session.start_momentum == 2
+    new, changed = await store.change_momentum(session, 10, "test", None)
+    assert new == 6 and changed == 4  # capped at 3 x 2 players
+
+
+async def test_away_player_lowers_cap_without_cutting_pool(store):
+    a = await add_char(store, 1, "Ana One")
+    b = await add_char(store, 2, "Bea Two")
+    session = await store.start_session(THREAD, GAME, "canon", [a.id, b.id])
+    await store.set_momentum(session, 6, "test", None)
+    await store.set_status(b.id, "away")
+    new, changed = await store.change_momentum(session, 1, "test", None)
+    assert new == 6 and changed == 0
+
+
+async def test_practice_changes_stay_in_session(store):
+    a = await add_char(store, 1, "Ana One")
+    practice = await store.start_session(THREAD, GAME, "practice", [a.id])
+    res = await store.resources(a, practice)
+    res.inspiration = 0
+    res.injuries = ["bruised"]
+    await store.save_resources(res)
+    real = await store.get_character(a.id)
+    assert real.inspiration == 3 and real.injuries == []
+    again = await store.resources(real, practice)
+    assert again.inspiration == 0 and again.injuries == ["bruised"]
+
+
+async def test_reimport_keeps_resources(store):
+    a = await add_char(store, 1, "Ana One")
+    res = await store.resources(a, None)
+    res.injuries = ["injured"]
+    await store.save_resources(res)
+    b = await add_char(store, 1, "Ana One")
+    assert b.id == a.id and b.injuries == ["injured"]
+
+
+async def test_reset_snapshot_restores(store):
+    a = await add_char(store, 1, "Ana One")
+    session = await store.start_session(THREAD, GAME, "canon", [a.id])
+    await store.set_momentum(session, 3, "test", None)
+    snap = await store.snapshot(await store.get_session(session.id))
+    await store.set_momentum(session, 1, "reset", None)
+    restored = await store.restore_snapshot(snap)
+    assert restored.momentum == 3
+    assert await store.restore_snapshot(snap) is None  # only once
+
+
+async def test_votes(store):
+    a = await add_char(store, 1, "Ana One")
+    session = await store.start_session(THREAD, GAME, "canon", [a.id])
+    vote = await store.create_vote(session=session, roll_id=None, requester_id=1, character_id=a.id,
+                                   amount=1, reason="x", voters=[2, 3], hours=24)
+    vote = await store.cast_ballot(vote.id, 2, True)
+    assert vote.missing() == [3]
+    await store.close_vote(vote.id, "passed")
+    assert (await store.get_vote(vote.id)).status == "passed"
+    assert await store.open_votes() == []
+
+
+def test_sg_decision():
+    grants = [Grant(10, True, True), Grant(5, False, None)]
+    assert decide(grants, 5, {10})
+    assert not decide(grants, 5, set())
+    assert not decide([Grant(10, True, True), Grant(5, False, False)], 5, {10})  # member deny wins
+    assert decide([Grant(5, False, True)], 5, set())
+    assert not decide([], 5, {10})

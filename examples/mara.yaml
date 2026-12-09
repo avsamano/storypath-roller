@@ -1,0 +1,146 @@
+# An example Talent for testing Storypath Roller.
+character:
+  name: Mara Okafor
+  short_name: Mara
+  tier: Talent
+  concept: Fixer With a Conscience
+  favored_approach: Finesse
+  moment_of_inspiration: Walked out of a building collapse without a scratch
+  image: ""
+
+attributes:
+  intellect: 2
+  cunning: 3
+  resolve: 2
+  might: 2
+  dexterity: 3
+  stamina: 3
+  presence: 3
+  manipulation: 3
+  composure: 2
+
+skills:
+  aim: 2
+  athletics: 1
+  close_combat: 1
+  command: 1
+  culture: 2
+  empathy: 2
+  enigmas: 2
+  humanities: 0
+  integrity: 1
+  larceny: 3
+  medicine: 0
+  persuasion: 3
+  pilot: 1
+  science: 0
+  survival: 0
+  technology: 1
+
+specialties:
+  - skill: persuasion
+    name: Bargaining
+  - skill: larceny
+    name: Locks
+
+paths:
+  - name: Street Kid
+    type: origin
+    rating: 1
+    skills: [larceny, athletics, culture, survival]
+    community: The old neighborhood
+    access: A garage full of spare parts
+    contact:
+      name: Tío Beto
+      tag: Fence
+      enhancement: 2
+  - name: The Fixer
+    type: role
+    rating: 1
+    skills: [persuasion, empathy, enigmas, larceny]
+    community: Freelancers who owe her
+    access: A burner phone list
+    contact:
+      name: Dee
+      tag: Hacker
+      enhancement: 2
+  - name: Les Fantômes
+    type: society
+    rating: 1
+    skills: [larceny, enigmas, culture, technology]
+    community: Les Fantômes
+    access: A safe house in the warehouse district
+    contact:
+      name: Jules
+      tag: Forger
+      enhancement: 2
+    secret: true
+
+edges:
+  - name: Skilled Liar
+    dots: 2
+    enhancement: 2
+    applies_to: deceiving someone
+  - name: Covert
+    dots: 1
+    effect: +1 Difficulty to anyone looking into her past.
+    secret: true
+
+skill_tricks:
+  - name: Already Inside
+    skill: larceny
+    momentum: 1
+    effect: Retroactively be inside a building she cased earlier.
+
+gifts:
+  - name: Read the Room
+    keyword: Fixer, Empathy
+    inspiration: 1
+    effect: Learn who in the scene holds the most leverage.
+
+facets:
+  destructive: { rating: 1, note: "" }
+  intuitive: { rating: 2, note: Trust the gut }
+  reflective: { rating: 0, note: "" }
+
+inspiration: 3
+defense: 1
+armor: { name: Leather jacket, hard: 0, soft: 1 }
+
+gear:
+  - name: Lockpick set
+    enhancement: 1
+    applies_to: picking locks
+
+weapons:
+  - name: Compact pistol
+    enhancement: 1
+    range: Short
+    damage: Ballistic
+    tags: [Ranged, Concealable]
+
+aspirations:
+  - text: Get Dee out of debt.
+    term: short
+  - text: Find out who sold out the old crew.
+    term: long
+
+quick_rolls:
+  - name: Talk a price down
+    attribute: manipulation
+    skill: persuasion
+    bonuses: [Bargaining]
+  - name: Pick a lock
+    attribute: dexterity
+    skill: larceny
+    bonuses: [Locks, Lockpick set]
+  - name: Shoot
+    attribute: dexterity
+    skill: aim
+    bonuses: [Compact pistol]
+  - name: Call Dee
+    attribute: manipulation
+    skill: The Fixer
+    bonuses: [Dee]
+
+notes: ""

@@ -1,0 +1,8 @@
+services:
+  storypath-roller:
+    build: .
+    container_name: storypath-roller
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
