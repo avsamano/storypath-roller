@@ -75,6 +75,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Check the image starts
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA::7}"
+          out="$(docker run --rm -e DISCORD_TOKEN= "$image" 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "DISCORD_TOKEN isn't set" || { echo "::error::The image didn't start as expected."; exit 1; }
+
       - name: Update the Docker Hub description
         if: env.DOCKERHUB_USERNAME != '' && startsWith(github.ref, 'refs/tags/v')
         uses: peter-evans/dockerhub-description@v4
