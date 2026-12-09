@@ -38,6 +38,8 @@ Momentum 4/12
 
 ## Documentation
 
+The full docs are on the [Wiki](https://github.com/avsamano/storypath-roller/wiki). They're built from the [`docs/`](docs/) folder, so edit them there.
+
 | Page | What it covers |
 | --- | --- |
 | [Rules](docs/rules.md) | Every rule the bot applies, with core book page numbers |
