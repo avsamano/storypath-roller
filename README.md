@@ -29,11 +29,11 @@ Momentum 4/12
 ## Quick Start
 
 1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications) and copy its token.
-2. Run the `avsamano/storypath-roller` image from Docker Hub with `DISCORD_TOKEN` set to that token and a folder mapped to `/data`. [Installing and Hosting](docs/hosting.md) covers Docker apps, Compose, and the command line.
+2. Run the `avsamano/storypath-roller` image from Docker Hub with `DISCORD_TOKEN` set to that token and a folder mapped to `/data`. [Installing and Hosting](https://github.com/avsamano/storypath-roller/wiki/Installing-and-Hosting) covers Docker apps, Compose, and the command line.
 3. Invite the bot and give it permissions in your campaign channels.
 4. In each campaign channel's own permissions, allow Manage Threads for that campaign's Storyguide.
 5. The Storyguide runs `/game setup` in the campaign channel.
-6. Each player fills in the [character template](docs/character-template.md) and loads it with `/sheet import`.
+6. Each player fills in the [character template](https://github.com/avsamano/storypath-roller/wiki/Character-Template) and loads it with `/sheet import`.
 7. The Storyguide runs `/session start` in a thread, and players type `/roll`.
 
 ## Documentation
@@ -42,14 +42,14 @@ The full docs are on the [Wiki](https://github.com/avsamano/storypath-roller/wik
 
 | Page | What it covers |
 | --- | --- |
-| [Rules](docs/rules.md) | Every rule the bot applies, with core book page numbers |
-| [For Players](docs/players.md) | The roll panel, Momentum votes, Inspiration, Gifts, injuries, and sheets |
-| [For the Storyguide](docs/storyguide.md) | Session threads, roll requests, secret rolls, NPCs, and overrides |
-| [Roster](docs/roster.md) | Player and character statuses, and how they affect Momentum and votes |
-| [Identity and Permissions](docs/permissions.md) | How the bot tells SGs from players in each campaign channel |
-| [Character Template](docs/character-template.md) | The sheet file format, and translating a sheet by hand or with AI |
-| [Installing and Hosting](docs/hosting.md) | Running the bot, server permissions, backups, and moving hosts |
-| [Roadmap](docs/roadmap.md) | Features planned after the first release |
+| [Rules](https://github.com/avsamano/storypath-roller/wiki/Rules) | Every rule the bot applies, with core book page numbers |
+| [For Players](https://github.com/avsamano/storypath-roller/wiki/For-Players) | The roll panel, Momentum votes, Inspiration, Gifts, injuries, and sheets |
+| [For the Storyguide](https://github.com/avsamano/storypath-roller/wiki/For-the-Storyguide) | Session threads, roll requests, secret rolls, NPCs, and overrides |
+| [Roster](https://github.com/avsamano/storypath-roller/wiki/Roster) | Player and character statuses, and how they affect Momentum and votes |
+| [Identity and Permissions](https://github.com/avsamano/storypath-roller/wiki/Identity-and-Permissions) | How the bot tells SGs from players in each campaign channel |
+| [Character Template](https://github.com/avsamano/storypath-roller/wiki/Character-Template) | The sheet file format, and translating a sheet by hand or with AI |
+| [Installing and Hosting](https://github.com/avsamano/storypath-roller/wiki/Installing-and-Hosting) | Running the bot, server permissions, backups, and moving hosts |
+| [Roadmap](https://github.com/avsamano/storypath-roller/wiki/Roadmap) | Features planned after the first release |
 
 ## Development
 
@@ -75,4 +75,4 @@ Run the bot outside Docker with `DISCORD_TOKEN=... python -m storypath_roller`. 
 
 Trinity Continuum and Storypath are trademarks of Onyx Path Publishing. This is an unofficial fan project, not affiliated with or endorsed by Onyx Path. The bot applies the rules but doesn't include the rules text, so you'll need the Trinity Continuum Core Rulebook.
 
-Released under the [MIT License](LICENSE). The dice font is DejaVu Sans Bold, under its own free license in [`storypath_roller/data/fonts`](storypath_roller/data/fonts/LICENSE-DejaVu.txt).
+Released under the [MIT License](https://github.com/avsamano/storypath-roller/blob/main/LICENSE). The dice font is DejaVu Sans Bold, under its own free license in [`storypath_roller/data/fonts`](https://github.com/avsamano/storypath-roller/blob/main/storypath_roller/data/fonts/LICENSE-DejaVu.txt).
