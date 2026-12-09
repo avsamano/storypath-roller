@@ -12,11 +12,38 @@ The published image runs on both Intel/AMD and ARM machines.
 
 ## Create the Discord Bot
 
-1. In the Discord Developer Portal, create an application and add a bot to it.
-2. Copy the bot's token. Treat it like a password.
-3. Invite the bot to your server with the `bot` and `applications.commands` scopes.
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and select **New Application**. Name it, for example "Storypath Roller". The name and icon are what players see.
+2. On the **Installation** page:
+   - Under **Installation Contexts**, uncheck **User Install** and keep **Guild Install**.
+   - Set **Install Link** to **None**, then save.
+3. On the **Bot** page:
+   - Select **Reset Token** and copy the token. Discord shows it only once. Treat it like a password, and reset it here if it ever leaks.
+   - Turn off **Public Bot**, so only you can add it to servers.
+   - Leave all three **Privileged Gateway Intents** off. The bot works through slash commands, buttons, and file uploads, so it doesn't need them.
+4. On the **OAuth2** page, under **OAuth2 URL Generator**:
+   - Check the scopes `bot` and `applications.commands`.
+   - Under **Bot Permissions**, check the permissions in the table below.
+   - Set **Integration Type** to **Guild Install**, then copy the generated URL.
+5. Open the URL, pick your server, and authorize. You need **Manage Server** on that server, so the server's admin may have to do this step.
 
-The bot works entirely through slash commands, buttons, and file uploads, so it needs no privileged intents.
+| Permission | Used for |
+| --- | --- |
+| View Channels | Seeing the campaign channel and its threads |
+| Send Messages | Posting rolls, votes, and the SG log |
+| Send Messages in Threads | Posting in session threads |
+| Embed Links | Roll results and the Momentum tracker |
+| Attach Files | Sending sheet templates and exports |
+| Read Message History | Updating its own earlier posts |
+| Pin Messages | Pinning the Momentum tracker in each session thread |
+| Manage Threads | The **Archive thread** button at `/session end`. Optional |
+
+Instead of the generator, you can build the URL yourself. Replace `APP_ID` with the **Application ID** from the **General Information** page:
+
+```
+https://discord.com/oauth2/authorize?client_id=APP_ID&scope=bot+applications.commands&permissions=2252091871579136
+```
+
+If the campaign channel is private, add the bot to that channel's permissions after it joins. In a private thread, @mention the bot once so it's added to the thread.
 
 ## Run the Container
 
