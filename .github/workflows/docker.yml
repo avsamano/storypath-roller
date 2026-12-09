@@ -94,9 +94,12 @@ jobs:
           [ "$zone" = "EST" ] || { echo "::error::TZ didn't take effect."; exit 1; }
 
           echo "Declares only the expected variables:"
-          names="$(docker image inspect "$image" --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort | tr '\n' ' ')"
-          echo "$names"
-          [ "$names" = "DISCORD_TOKEN PATH PGID PUID TZ " ] || { echo "::error::Unexpected environment variables: $names"; exit 1; }
+          names="$(docker buildx imagetools inspect "$image" --format '{{range (index .Image "linux/amd64").Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sed '/^$/d' | sort | tr '\n' ' ')"
+          echo "Found: $names"
+          if [ "$names" != "DISCORD_TOKEN PATH PGID PUID TZ " ]; then
+            echo "Expected: DISCORD_TOKEN PATH PGID PUID TZ"
+            exit 1
+          fi
 
       - name: Update the Docker Hub description
         if: env.DOCKERHUB_USERNAME != '' && startsWith(github.ref, 'refs/tags/v')
