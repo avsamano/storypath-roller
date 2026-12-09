@@ -22,7 +22,10 @@ CAPTION = 30
 PER_ROW = 10
 SPARE = 2  # empty slots every single-row image gets, so room alone doesn't give away an explosion
 FRAME_MS = 70
-REST_MS = 600_000  # Discord loops GIFs, so the last frame stays up for minutes
+# Discord loops GIFs, so the result stays up for ten minutes before the dice roll again. Some viewers cut a
+# single long frame short, so the pause is many one-second frames instead.
+HOLD_FRAME_MS = 1000
+HOLD_FRAMES = 600
 
 BG = (16, 24, 44)
 GRID = (24, 36, 62)
@@ -264,9 +267,20 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         sample.paste(frames[idx], (0, frames[0].height * k))
     palette = sample.quantize(colors=200, method=Image.Quantize.MEDIANCUT)
     paletted = [fr.quantize(palette=palette, dither=Image.Dither.NONE) for fr in frames]
-    durations = [FRAME_MS] * len(paletted)
-    durations[-1] = REST_MS
+    durations = [FRAME_MS] * (len(paletted) - 1) + [HOLD_FRAME_MS]
+    # Identical frames get merged into one long frame, so each pause frame flips the corner pixel, which
+    # Discord's rounded corners hide.
+    still = paletted[-1]
+    corner = still.getpixel((0, 0))
+    other = still.getpixel((PAD // 2, PAD // 2))
+    if other == corner:
+        other = (corner + 1) % 256
+    flipped = still.copy()
+    flipped.putpixel((0, 0), other)
+    for k in range(HOLD_FRAMES):
+        paletted.append(flipped if k % 2 == 0 else still)
+        durations.append(HOLD_FRAME_MS)
     out = io.BytesIO()
     paletted[0].save(out, format="GIF", save_all=True, append_images=paletted[1:], duration=durations, loop=0,
-                     optimize=True, disposal=1)
+                     optimize=False, disposal=1, palette=bytes(paletted[0].getpalette()))
     return out.getvalue(), "roll.gif"

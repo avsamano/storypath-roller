@@ -15,8 +15,16 @@ def test_gif_plays_once_and_rests_on_result():
     assert name == "roll.gif"
     im, n = frames(data)
     assert n > 10
+    hold = []
+    for k in range(n - A.HOLD_FRAMES, n):
+        im.seek(k)
+        hold.append(im.info["duration"])
+    # Ten minutes on the result, in frames short enough that no viewer cuts them short.
+    assert max(hold) <= 1000 and sum(hold) >= 600_000
     im.seek(n - 1)
-    assert im.info["duration"] >= 60_000
+    end = im.convert("RGB")
+    im.seek(n - A.HOLD_FRAMES - 1)
+    assert end.crop((1, 1, *end.size)).tobytes() == im.convert("RGB").crop((1, 1, *end.size)).tobytes()
 
 
 def test_still_image_for_settled_votes():
