@@ -1,0 +1,150 @@
+# Character Template
+
+Every character loads from one YAML file in a fixed format, whatever their sheet looks like. You copy your sheet's numbers into it by hand or with an AI's help, then upload it with `/sheet import`.
+
+The blank template is [`storypath_roller/data/character-template.yaml`](../storypath_roller/data/character-template.yaml), and [`examples/mara.yaml`](../examples/mara.yaml) is a filled-in example.
+
+## Loading a Sheet
+
+1. Get the blank template with `/sheet template`, or download it from this repository.
+2. Fill it in from your sheet.
+3. Run `/sheet import` and attach the file.
+4. Check the preview the bot shows, then press Import.
+
+The bot rejects a file with a missing Attribute, an unknown Skill, or a rating out of range, and lists every problem to fix. Re-importing a character with the same name replaces the sheet but keeps current Inspiration, injuries, and roll history. The character belongs to whoever runs the import, unless an SG names another owner. `/sheet export` downloads the current file.
+
+## What the Bot Uses
+
+- **Attributes and Skills** build every pool. All nine Attributes and all sixteen Skills need a number, even if it's 0.
+- **Tier** sets the target number.
+- **Stamina** builds the injury track.
+- **Anything with an `enhancement` value** shows up in the roll panel's Bonuses list. That covers Edges, gear, weapons, and Path contacts. Specialties work out their own value.
+- **Gifts and Skill Tricks** carry their Inspiration or Momentum cost, so using one takes the right amount.
+- **Quick rolls** are saved pools that sit at the top of the roll panel. Their `skill` can also be a Path name.
+- **`secret: true`** on any item hides it from other players. Only you and the SG see it.
+
+Everything else, such as concept, aspirations, and notes, shows on `/sheet view` but doesn't affect rolls.
+
+## Translating With AI
+
+Give an AI assistant your sheet and the blank template with this prompt:
+
+```
+Fill in this Storypath Roller character template from my character sheet. Keep the template's format exactly. Use only numbers and text from my sheet. Leave a field blank if my sheet doesn't say. Mark secret: true on anything my sheet marks as player knowledge or secret. List anything you weren't sure about at the end, outside the file.
+```
+
+Check its list of unsure items before you import.
+
+## Blank Template
+
+```yaml
+character:
+  name: ""
+  short_name: ""      # Name shown on rolls
+  tier: Talent        # Mundane, Talent, Psion, Proxy, Nova, or Aberrant
+  concept: ""
+  favored_approach: "" # Force, Finesse, or Resilience
+  moment_of_inspiration: ""
+  image: ""           # Optional portrait link
+
+attributes:           # 1 to 5 each
+  intellect: 1
+  cunning: 1
+  resolve: 1
+  might: 1
+  dexterity: 1
+  stamina: 1
+  presence: 1
+  manipulation: 1
+  composure: 1
+
+skills:               # 0 to 5 each
+  aim: 0
+  athletics: 0
+  close_combat: 0
+  command: 0
+  culture: 0
+  empathy: 0
+  enigmas: 0
+  humanities: 0
+  integrity: 0
+  larceny: 0
+  medicine: 0
+  persuasion: 0
+  pilot: 0
+  science: 0
+  survival: 0
+  technology: 0
+
+specialties:
+  - skill: ""
+    name: ""
+
+paths:
+  - name: ""
+    type: origin      # origin, role, or society
+    rating: 1
+    skills: []        # The Path's four Skills
+    community: ""
+    access: ""
+    contact:
+      name: ""
+      tag: ""
+      enhancement: 2
+    notes: ""
+
+edges:
+  - name: ""
+    dots: 1
+    enhancement:      # Blank if it doesn't add to rolls
+    applies_to: ""
+    effect: ""
+
+skill_tricks:
+  - name: ""
+    skill: ""
+    momentum: 1
+    effect: ""
+
+gifts:
+  - name: ""
+    keyword: ""
+    inspiration: 1
+    effect: ""
+
+facets:
+  destructive: { rating: 1, note: "" }
+  intuitive: { rating: 1, note: "" }
+  reflective: { rating: 1, note: "" }
+
+inspiration: 3        # Maximum
+defense: 1
+armor: { name: "", hard: 0, soft: 0 }
+
+gear:
+  - name: ""
+    enhancement:
+    applies_to: ""
+
+weapons:
+  - name: ""
+    enhancement: 1
+    range: ""
+    damage: ""
+    tags: []
+
+aspirations:
+  - text: ""
+    term: short       # short or long
+
+quick_rolls:
+  - name: ""
+    attribute: ""
+    skill: ""         # Or a Path name
+    bonuses: []       # Names of specialties, Edges, gear, weapons, or contacts
+    note: ""
+
+notes: ""
+```
+
+Any item can also take `secret: true`.
