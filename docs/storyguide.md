@@ -4,11 +4,11 @@ The SG sets up the game once, starts each session thread, and can override anyth
 
 ## Games and Session Threads
 
-- `/game setup`, run in the campaign channel, starts the game there and picks an SG log channel. Only an SG for that channel can run it, and the channel's permissions decide who that is. The log is a private channel where the bot sends secret rolls, hidden results, sheet changes, and undo buttons.
+- `/game setup`, run in the campaign channel, starts the game there. Only an SG for that channel can run it, and the channel's permissions decide who that is.
 - `/session start`, run in a thread, starts a canon session. `/session practice` starts a practice session, where rolls and Momentum work normally but Inspiration, injuries, and other changes stay in that thread. A session's type can't change once it starts.
 - Starting a session sets its cast to every active character, sets Momentum to the number of players in the cast, pins a Momentum tracker the bot keeps updated, and refills the cast's Inspiration. `/session cast` adds or removes characters, for example when the party splits into two threads.
 - `/scene new` gives each character in the cast 1 Inspiration, up to their maximum.
-- `/session reset` redoes everything a new session does without leaving the thread. Momentum goes back to its starting value and Inspiration refills. Injuries stay. The bot shows a preview with a Confirm button, then posts the change to the SG log with an Undo button.
+- `/session reset` redoes everything a new session does without leaving the thread. Momentum goes back to its starting value and Inspiration refills. Injuries stay. The bot shows you a preview with a Confirm button, then posts the reset in the thread with an Undo button only the SG can use.
 - `/session end` closes the session. Open Momentum votes close, with unanswered voters counting as yes, and the bot offers to archive the thread. Starting a session again in the same thread begins a fresh one.
 - `/momentum reset` puts just the pool back to its starting value, and `/momentum set` sets any number.
 
@@ -24,21 +24,34 @@ A session can start partway through a thread. The bot only tracks what happens a
 
 If the thread is private, add the bot to it first by mentioning it in the thread, so it can post there.
 
+## What Only the SG Sees
+
+Everything stays in the thread. Anything players shouldn't see is behind a 🔒 **SG** button that only works for you. When a player presses it, the bot tells them it's for the SG.
+
+- **On rolls.** A roll with a hidden Difficulty or an opposing NPC gets an SG button. Press it to see the full outcome and the NPC's dice, privately. A failed roll that added Consolation also gets one, with an Undo button for that Momentum.
+- **On secret Gifts.** When a player uses a secret Gift, the post doesn't name it. Its SG button shows you which Gift it was.
+- **Undo buttons.** Undo buttons on posts, such as the one on a session reset or on Taken Out Momentum, only work for the SG.
+- **`/log`.** Shows you the game's recent history privately: secret rolls, hidden results, sheet edits, status changes, Inspiration spends, rerolls, Momentum changes, and vote results. Add `character` to see one character's history.
+
+Changes everyone should know about, like sheet edits and status changes, are posted in the channel where they happen, so the whole table sees them.
+
+If you'd rather also have the history copied to a private channel as it happens, set one with `/game settings sg_log`. Turn it off with `sg_log_off`.
+
 ## Roll Requests
 
 `/request` asks a character to roll. You set the pool, Difficulty, Complication, and a note, and the bot posts it with a Roll button only that player can press. Pressing it opens their panel already filled in, so they can add bonuses before rolling. They can't change the Difficulty or Complication you set.
 
-- **Hidden Difficulty.** Turn on `hidden`. The public result shows only the successes, and the full outcome goes to your SG log.
+- **Hidden Difficulty.** Turn on `hidden`. The public result shows only the successes, and the roll's SG button shows you the full outcome.
 - **Several characters.** Fill in `character2` and `character3`, and each gets their own button.
-- **Opposed rolls.** Fill in `opposed_by` with the NPC's name and `opposed_pool` with their dice. The bot rolls the NPC's side when the player rolls, and the NPC's successes become the Difficulty, with a minimum of 1. The full comparison goes to your SG log.
+- **Opposed rolls.** Fill in `opposed_by` with the NPC's name and `opposed_pool` with their dice. The bot rolls the NPC's side when the player rolls, and the NPC's successes become the Difficulty, with a minimum of 1. The roll's SG button shows you the NPC's dice and the full comparison.
 
 ## Secret Rolls and NPCs
 
-`/roll` with `secret` turned on sends the result only to your SG log. NPCs can have full sheets, imported the same way as player characters, and you can roll as any of them. To load a sheet for a player, add the `owner` option so the character is theirs. For a one-off NPC, a plain pool and a name are enough, as in `/roll pool: 6 name: Bouncer`.
+`/roll` with `secret` turned on shows the result only to you, and nothing is posted. `/log` keeps it if you need it later. NPCs can have full sheets, imported the same way as player characters, and you can roll as any of them. To load a sheet for a player, add the `owner` option so the character is theirs. For a one-off NPC, a plain pool and a name are enough, as in `/roll pool: 6 name: Bouncer`.
 
 ## Momentum and Inspiration Controls
 
-- The bot adds 1 Momentum on each failure and 2 on each botch, and posts an Undo button in your SG log. Use it when you give a different Consolation.
+- The bot adds 1 Momentum on each failure and 2 on each botch. The roll's SG button has an Undo for it, for when you give a different Consolation.
 - `/momentum add` with a reason covers the book's other sources, such as 1 Momentum when a Condition causes a failure or gets resolved early. A negative amount takes Momentum away.
 - `/momentum undo` reverses the last change to the pool.
 - `/inspiration give` returns Inspiration as a Consolation, or for rest or flux exposure. `/inspiration set` sets the exact amount.
@@ -52,8 +65,9 @@ If the thread is private, add the bot to it first by mentioning it in the thread
 
 | Command | What it does |
 | --- | --- |
-| `/game setup` | Starts the game in a campaign channel and sets the SG log channel |
-| `/game settings` | Changes how long Momentum votes wait |
+| `/game setup` | Starts the game in a campaign channel |
+| `/game settings` | Changes how long Momentum votes wait, and sets an optional SG log channel |
+| `/log` | Shows you the game's recent history, including hidden results |
 | `/session start` | Starts a canon session in a thread |
 | `/session practice` | Starts a practice session whose changes stay in the thread |
 | `/session cast` | Adds or removes characters from the session |

@@ -38,10 +38,10 @@ Each campaign lives in its own channel, and the bot keeps a separate game for ea
 | Change Momentum or Inspiration directly | No | Yes |
 | Change a status | Their own away and back | Any |
 | Start and end sessions | No | Yes |
-| See secret items and the SG log | Their own secret items | Everything |
+| See secret items, hidden results, and `/log` | Their own secret items | Everything |
 
 ## Setting Up a Campaign
 
 1. In the campaign channel's settings, open Permissions, add the SG as a member or through a role, and allow Manage Threads.
-2. The SG runs `/game setup` in the channel and picks the SG log channel.
+2. The SG runs `/game setup` in the channel.
 3. Players import their characters with `/sheet import`.

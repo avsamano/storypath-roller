@@ -179,3 +179,82 @@ async def test_solo_player_spend_passes_without_vote(world):
                          spec=dice.RollSpec(label="x", pool=1, momentum=1))
     assert await world.store.open_votes() == []
     assert await pool(world) == 3
+
+
+async def test_consolation_gets_sg_button_and_can_be_undone(world, monkeypatch):
+    from storypath_roller import ui
+
+    ctx = await world.ctx_for(1)
+    world.set_faces([3, 5])
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana", spec=dice.RollSpec(label="x", pool=2))
+    assert await pool(world) == 3
+    roll_msgs = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")]
+    view = roll_msgs[-1].kwargs["view"]
+    assert any(getattr(c, "custom_id", "").startswith("sp:sgroll:") for c in view.children)
+
+    row = await world.store._one("SELECT * FROM rolls ORDER BY id DESC LIMIT 1")
+    text, can_undo = ui.sg_roll_details(row)
+    assert can_undo and "1 Momentum as Consolation" in text
+
+    monkeypatch.setattr(ui, "is_sg", lambda user, channel: True)
+    edits = []
+
+    async def edit_message(**kwargs):
+        edits.append(kwargs)
+
+    interaction = SimpleNamespace(client=world.bot, user=SimpleNamespace(id=9, display_name="SG"),
+                                  response=SimpleNamespace(edit_message=edit_message))
+    await ui.ConsolationUndo(row["id"])._run(interaction)
+    assert await pool(world) == 2
+    assert "undone" in edits[0]["content"]
+    view = roll_msgs[-1].kwargs["view"]
+    assert not any(getattr(c, "custom_id", "").startswith("sp:sgroll:") for c in view.children)
+    with pytest.raises(core.UserError):
+        await ui.ConsolationUndo(row["id"])._run(interaction)
+
+
+def test_take_back_skips_undone_consolation():
+    from storypath_roller import ui
+
+    assert ui._take_back_consolation({"consolation": 2, "consolation_log_id": 5}) == 2
+    payload = {"consolation": 2, "consolation_log_id": 5, "consolation_undone": True}
+    assert ui._take_back_consolation(payload) == 0
+    assert payload == {}
+
+
+async def test_hidden_difficulty_shows_sg_button_not_outcome(world):
+    from storypath_roller import ui
+
+    ctx = await world.ctx_for(1)
+    world.set_faces([9, 9])
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana",
+                         spec=dice.RollSpec(label="x", pool=2, difficulty=3, difficulty_hidden=True))
+    msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
+    assert "The SG has the result" in msg.content
+    assert any(getattr(c, "custom_id", "").startswith("sp:sgroll:") for c in msg.kwargs["view"].children)
+    row = await world.store._one("SELECT * FROM rolls ORDER BY id DESC LIMIT 1")
+    text, _ = ui.sg_roll_details(row)
+    assert "Difficulty 3" in text and "Failure" in text
+
+
+async def test_secret_roll_posts_nothing_and_is_in_history(world):
+    ctx = await world.ctx_for(1)
+    before = len(world.bot.channels[THREAD].sent)
+    world.set_faces([9])
+    shown = await core.post_roll(ctx, character=None, actor="Guard", spec=dice.RollSpec(label="x", pool=1), secret=True)
+    assert shown and "Guard" in shown[0]
+    assert [m for m in world.bot.channels[THREAD].sent[before:] if m.kwargs.get("embed")] == []
+    events = await world.store.events(GAME)
+    assert events[0]["text"].startswith("Secret roll")
+
+
+async def test_history_copies_to_log_channel_only_when_set(world):
+    await core.record(world.bot, world.game, "first", channel_id=THREAD)
+    assert world.bot.channels[LOG].sent[-1].content == f"<#{THREAD}> first"
+    await world.store.set_sg_log(GAME, None)
+    game = await world.store.get_game(GAME)
+    count = len(world.bot.channels[LOG].sent)
+    await core.record(world.bot, game, "second", channel_id=THREAD, character_id=world.chars[0].id)
+    assert len(world.bot.channels[LOG].sent) == count
+    assert [r["text"] for r in await world.store.events(GAME)][:2] == ["second", "first"]
+    assert [r["text"] for r in await world.store.events(GAME, world.chars[0].id)] == ["second"]

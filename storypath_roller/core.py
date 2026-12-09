@@ -84,22 +84,35 @@ async def pick_character(ctx: Ctx, name: str | None, *, for_roll: bool = True) -
     return char
 
 
-async def sg_log(ctx_or_bot, game: Game, content: str = "", **kwargs) -> discord.Message | None:
+async def record(ctx_or_bot, game: Game, text: str, *, channel_id: int | None = None,
+                 character_id: int | None = None, embed: discord.Embed | None = None) -> int:
+    """Save an event for /log, and copy it to the SG log channel if the game has one. Returns the event's id."""
     bot = ctx_or_bot.bot if isinstance(ctx_or_bot, Ctx) else ctx_or_bot
+    if channel_id is None and isinstance(ctx_or_bot, Ctx):
+        channel_id = ctx_or_bot.channel.id
+    event_id = await bot.store.add_event(game.channel_id, text, channel_id, character_id)
     if not game.sg_log_channel_id:
-        return None
+        return event_id
     channel = bot.get_channel(game.sg_log_channel_id)
     if channel is None:
         try:
             channel = await bot.fetch_channel(game.sg_log_channel_id)
         except discord.HTTPException:
             log.warning("SG log channel %s is missing", game.sg_log_channel_id)
-            return None
+            return event_id
+    content = f"<#{channel_id}> {text}" if channel_id and channel_id != game.channel_id else text
     try:
-        return await channel.send(content, allowed_mentions=discord.AllowedMentions.none(), **kwargs)
+        await channel.send(content, embed=embed, allowed_mentions=discord.AllowedMentions.none())
     except discord.HTTPException:
         log.warning("Couldn't post to SG log %s", game.sg_log_channel_id, exc_info=True)
-        return None
+    return event_id
+
+
+def sg_view_needed(payload: dict) -> bool:
+    """Whether a roll message needs its SG button: hidden results, or Consolation the SG may undo."""
+    spec = payload.get("result", {}).get("spec", {})
+    return bool(spec.get("difficulty_hidden") or payload.get("opposed")
+                or (payload.get("consolation") and not payload.get("consolation_undone")))
 
 
 async def momentum_status(store: Store, session: Session | None) -> str | None:
@@ -142,21 +155,17 @@ async def update_pin(bot: "RollerBot", session: Session) -> None:
         log.warning("Couldn't post the tracker in %s", thread.id, exc_info=True)
 
 
-async def add_momentum(bot: "RollerBot", game: Game, session: Session, delta: int, reason: str, user_id: int | None,
-                       *, undo: bool = True) -> int:
-    """Change the pool, update the tracker, and post an Undo button to the SG log."""
-    from .ui import UndoLogButton
-
+async def add_momentum(bot: "RollerBot", game: Game, session: Session, delta: int, reason: str, user_id: int | None
+                       ) -> tuple[int, int | None]:
+    """Change the pool and update the tracker. Returns the new pool and the change's log id, for Undo buttons."""
     new, changed = await bot.store.change_momentum(session, delta, reason, user_id)
+    log_id = None
     if changed:
+        log_id = await bot.store.last_log_id(session.id)
         await update_pin(bot, session)
-        if undo:
-            log_id = await bot.store.last_log_id(session.id)
-            view = discord.ui.View(timeout=None)
-            view.add_item(UndoLogButton(log_id))
-            sign = "+" if changed > 0 else ""
-            await sg_log(bot, game, f"<#{session.thread_id}>: Momentum {sign}{changed} ({reason}). Pool is now {new}.", view=view)
-    return new
+        sign = "+" if changed > 0 else ""
+        await record(bot, game, f"Momentum {sign}{changed} ({reason}). Pool is now {new}.", channel_id=session.thread_id)
+    return new, log_id
 
 
 def injury_penalty(res: Resources) -> tuple[int, str] | None:
@@ -184,8 +193,11 @@ async def post_roll(
     secret: bool = False,
     request_id: int | None = None,
     opposed: tuple[str, int] | None = None,
-) -> None:
-    """Roll, post the result, and handle Inspiration, Momentum, votes, and Consolation."""
+) -> tuple[str, discord.Embed] | None:
+    """Roll, post the result, and handle Inspiration, Momentum, votes, and Consolation.
+
+    A secret roll isn't posted. It returns the text and embed, for the caller to show the SG privately.
+    """
     from .ui import roll_view
 
     store = ctx.store
@@ -216,7 +228,8 @@ async def post_roll(
 
     if res is not None and facet:
         await store.save_resources(res)
-        await sg_log(ctx, ctx.game, f"{actor} spent 1 Inspiration on the {facet.title()} Facet ({res.inspiration} left).")
+        await record(ctx, ctx.game, f"{actor} spent 1 Inspiration on the {facet.title()} Facet ({res.inspiration} left).",
+                     character_id=character.id)
 
     payload: dict = {}
     if opposed:
@@ -255,12 +268,12 @@ async def post_roll(
         embed.set_thumbnail(url=character.sheet.image)
 
     if secret:
-        await sg_log(ctx, ctx.game, f"Secret roll in <#{ctx.channel.id}>: {plain}", embed=embed)
-        return
+        await record(ctx, ctx.game, f"Secret roll: {plain}", character_id=character.id if character else None, embed=embed)
+        return plain, embed
 
     view = roll_view(roll_id, vote_id=vote.id if vote else None,
                      can_spend=bool(session and character and not spec.momentum),
-                     can_reroll=bool(character))
+                     can_reroll=bool(character), sg=sg_view_needed(payload))
     message = await ctx.channel.send(plain, embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
     await store.update_roll(roll_id, message_id=message.id)
     if vote:
@@ -268,11 +281,12 @@ async def post_roll(
         if not vote.voters:
             await settle_vote(ctx.bot, vote.id, "passed", note="no other players to ask")
     if spec.difficulty_hidden or opposed:
-        await sg_log(ctx, ctx.game, f"<#{ctx.channel.id}> {render.sg_outcome_line(actor, payload)}")
+        await record(ctx, ctx.game, render.sg_outcome_line(actor, payload), character_id=character.id if character else None)
     if not spec.momentum:
         await pay_consolation(ctx.bot, ctx.game, roll_id)
     if session:
         await update_pin(ctx.bot, session)
+    return None
 
 
 async def pay_consolation(bot: "RollerBot", game: Game, roll_id: int) -> None:
@@ -294,9 +308,13 @@ async def pay_consolation(bot: "RollerBot", game: Game, roll_id: int) -> None:
     amount = M.consolation(out.failed, out.botch)
     if amount:
         kind = "botch" if out.botch else "failure"
-        await add_momentum(bot, game, session, amount, f"{row['actor']}'s {kind}", None)
+        _, log_id = await add_momentum(bot, game, session, amount, f"{row['actor']}'s {kind}", None)
         payload["consolation"] = amount
-        await store.update_roll(roll_id, payload=payload)
+        payload["consolation_log_id"] = log_id
+        payload.pop("consolation_undone", None)
+        await store.update_roll(roll_id, payload=payload, consolation_paid=True)
+        await refresh_roll_message(bot, roll_id)
+        return
     await store.update_roll(roll_id, consolation_paid=True)
 
 
@@ -320,6 +338,7 @@ async def refresh_roll_message(bot: "RollerBot", roll_id: int) -> None:
         vote_id=vote.id if vote and vote.status == "open" else None,
         can_spend=bool(session and session.active and row["character_id"] and not status),
         can_reroll=bool(row["character_id"]) and not row["rerolled"],
+        sg=sg_view_needed(payload),
     )
     channel = bot.get_channel(row["channel_id"])
     if channel is None:
@@ -350,8 +369,9 @@ async def settle_vote(bot: "RollerBot", vote_id: int, status: str, note: str = "
         await store.update_roll(vote.roll_id, payload=payload)
         await refresh_roll_message(bot, vote.roll_id)
         await pay_consolation(bot, game, vote.roll_id)
-        if json.loads(row["payload"]).get("result", {}).get("spec", {}).get("difficulty_hidden"):
-            await sg_log(bot, game, render.sg_outcome_line(row["actor"], payload))
+        if payload.get("result", {}).get("spec", {}).get("difficulty_hidden"):
+            await record(bot, game, "With the vote settled: " + render.sg_outcome_line(row["actor"], payload),
+                         channel_id=row["channel_id"], character_id=row["character_id"])
     elif vote.channel_id and vote.message_id:
         channel = bot.get_channel(vote.channel_id)
         if channel:
@@ -365,7 +385,8 @@ async def settle_vote(bot: "RollerBot", vote_id: int, status: str, note: str = "
                 pass
     await update_pin(bot, session)
     word = "passed" if status == "passed" else "was rejected"
-    await sg_log(bot, game, f"<#{session.thread_id}>: Momentum vote {word}: {vote.amount} for {vote.reason}." + (f" ({note})" if note else ""))
+    await record(bot, game, f"Momentum vote {word}: {vote.amount} for {vote.reason}." + (f" ({note})" if note else ""),
+                 channel_id=session.thread_id, character_id=vote.character_id)
 
 
 def describe_resources(char: Character, res: Resources) -> str:

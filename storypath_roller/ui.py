@@ -8,10 +8,10 @@ from dataclasses import dataclass, field
 
 import discord
 
-from . import dice, momentum as M
+from . import dice, momentum as M, render
 from .core import (
-    Ctx, UserError, add_momentum, context, injury_penalty, momentum_status, pay_consolation, post_roll,
-    refresh_roll_message, settle_vote, sg_log, trait_label, update_pin,
+    Ctx, UserError, add_momentum, context, injury_penalty, pay_consolation, post_roll, record,
+    refresh_roll_message, settle_vote, trait_label, update_pin,
 )
 from .db import Character, Resources
 from .permissions import is_sg
@@ -423,7 +423,8 @@ async def open_panel(interaction: discord.Interaction, ctx: Ctx, char: Character
 
 # Buttons on posted messages. These keep working after the bot restarts.
 
-def roll_view(roll_id: int, *, vote_id: int | None, can_spend: bool, can_reroll: bool) -> discord.ui.View | None:
+def roll_view(roll_id: int, *, vote_id: int | None, can_spend: bool, can_reroll: bool,
+              sg: bool = False) -> discord.ui.View | None:
     view = discord.ui.View(timeout=None)
     if vote_id:
         view.add_item(VoteButton(vote_id, "y"))
@@ -432,7 +433,18 @@ def roll_view(roll_id: int, *, vote_id: int | None, can_spend: bool, can_reroll:
         view.add_item(SpendButton(roll_id))
     if can_reroll:
         view.add_item(RerollButton(roll_id))
+    if sg:
+        view.add_item(SGRollButton(roll_id))
     return view if view.children else None
+
+
+def _take_back_consolation(payload: dict) -> int:
+    """Remove a roll's Consolation from its payload. Returns how much Momentum to take back out of the pool."""
+    paid = payload.pop("consolation", 0)
+    payload.pop("consolation_log_id", None)
+    if payload.pop("consolation_undone", False):
+        return 0
+    return paid
 
 
 class VoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:vote:(?P<vid>\d+):(?P<c>[yn])"):
@@ -533,11 +545,11 @@ class SpendAmount(discord.ui.Select):
         payload["result"] = result.to_dict()
         payload["momentum_status"] = "pending"
         # A failure already paid Consolation. That Momentum comes back out while the vote decides.
-        paid = payload.pop("consolation", 0)
+        paid = _take_back_consolation(payload)
         await store.update_roll(self.roll_id, payload=payload, consolation_paid=False)
         game = await store.get_game(session.game_channel_id)
         if paid:
-            await add_momentum(bot, game, session, -paid, f"{row['actor']}'s failure is being revisited with Momentum", None, undo=False)
+            await add_momentum(bot, game, session, -paid, f"{row['actor']}'s failure is being revisited with Momentum", None)
         await store.change_momentum(session, -amount, f"{row['actor']} spends {amount} after rolling (pending vote)", interaction.user.id)
         from .core import voters_for
         voters = await voters_for(store, session, interaction.user.id)
@@ -576,14 +588,15 @@ class RerollModal(discord.ui.Modal, title="Reroll"):
         payload["result"] = new.to_dict()
         session = await store.get_session(row["session_id"]) if row["session_id"] else None
         game = await store.get_game(row["game_channel_id"])
-        paid = payload.pop("consolation", 0)
+        paid = _take_back_consolation(payload)
         await store.update_roll(self.roll_id, payload=payload, rerolled=True, consolation_paid=False)
         if paid and session and session.active:
-            await add_momentum(bot, game, session, -paid, f"{row['actor']}'s Consolation removed by a reroll", None, undo=False)
+            await add_momentum(bot, game, session, -paid, f"{row['actor']}'s Consolation removed by a reroll", None)
         await interaction.response.send_message("Rerolled.", ephemeral=True)
         await refresh_roll_message(bot, self.roll_id)
         await pay_consolation(bot, game, self.roll_id)
-        await sg_log(bot, game, f"<#{row['channel_id']}>: {row['actor']} rerolled {result.spec.label} using {payload['reroll_edge']}.")
+        await record(bot, game, f"{row['actor']} rerolled {result.spec.label} using {payload['reroll_edge']}.",
+                     channel_id=row["channel_id"], character_id=row["character_id"])
 
 
 class RerollButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:reroll:(?P<rid>\d+)"):
@@ -648,9 +661,123 @@ class RequestButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:req
         await open_panel(interaction, ctx, char, state)
 
 
+class SGRollButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:sgroll:(?P<rid>\d+)"):
+    """Shows the SG what players don't see on a roll, and lets them undo its Consolation."""
+
+    def __init__(self, roll_id: int):
+        super().__init__(discord.ui.Button(label="SG", emoji="🔒", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"sp:sgroll:{roll_id}"))
+        self.roll_id = roll_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["rid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        row = await bot.store.get_roll(self.roll_id)
+        if row is None or not is_sg(interaction.user, bot.get_channel(row["game_channel_id"])):
+            raise UserError("This button is for the SG.")
+        text, can_undo = sg_roll_details(row)
+        view = None
+        if can_undo:
+            view = discord.ui.View(timeout=PANEL_TIMEOUT)
+            view.add_item(ConsolationUndo(self.roll_id))
+        await interaction.response.send_message(text, view=view, ephemeral=True,
+                                                allowed_mentions=discord.AllowedMentions.none())
+
+
+def sg_roll_details(row) -> tuple[str, bool]:
+    """The SG's private view of a roll. Returns the text and whether its Consolation can be undone."""
+    payload = json.loads(row["payload"])
+    spec = payload["result"]["spec"]
+    lines = []
+    if spec.get("difficulty_hidden") or payload.get("opposed"):
+        lines.append(render.sg_outcome_line(row["actor"], payload))
+    if payload.get("opposed"):
+        o = payload["opposed"]
+        lines.append(f"{o['name']} rolled {o['pool']} dice: {dice.format_chains(o['dice'], 8)}, "
+                     f"{o['successes']} success{'es' if o['successes'] != 1 else ''}.")
+    can_undo = False
+    if payload.get("consolation"):
+        if payload.get("consolation_undone"):
+            lines.append("This roll's Consolation was undone.")
+        else:
+            lines.append(f"This roll added {payload['consolation']} Momentum as Consolation.")
+            can_undo = True
+    return "\n".join(lines) or "Nothing hidden on this roll.", can_undo
+
+
+class ConsolationUndo(discord.ui.Button):
+    def __init__(self, roll_id: int):
+        super().__init__(label="Undo Consolation", style=discord.ButtonStyle.danger)
+        self.roll_id = roll_id
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        store = bot.store
+        row = await store.get_roll(self.roll_id)
+        game = await store.get_game(row["game_channel_id"])
+        if not is_sg(interaction.user, bot.get_channel(row["game_channel_id"])):
+            raise UserError("Only the SG can undo Consolation.")
+        payload = json.loads(row["payload"])
+        amount = payload.get("consolation", 0)
+        if not amount or payload.get("consolation_undone"):
+            raise UserError("That Consolation was already undone.")
+        session = await store.get_session(row["session_id"]) if row["session_id"] else None
+        if session is None or not session.active:
+            raise UserError("This roll's session has ended.")
+        log_id = payload.get("consolation_log_id")
+        entry = await store.get_log(log_id) if log_id else None
+        delta = entry["delta"] if entry else amount
+        if entry is None or not entry["undone"]:
+            new, _ = await store.change_momentum(session, -delta, f"undo: {row['actor']}'s Consolation",
+                                                 interaction.user.id, cap_applies=False)
+            if entry:
+                await store.mark_log_undone(log_id)
+        else:
+            new = (await store.get_session(session.id)).momentum
+        payload["consolation_undone"] = True
+        await store.update_roll(self.roll_id, payload=payload)
+        await interaction.response.edit_message(content=f"Consolation undone. Momentum is now {new}.", view=None)
+        await update_pin(bot, session)
+        await refresh_roll_message(bot, self.roll_id)
+        await record(bot, game, f"{interaction.user.display_name} undid {row['actor']}'s Consolation. Pool is now {new}.",
+                     channel_id=row["channel_id"], character_id=row["character_id"])
+
+
+class SGNoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:sgnote:(?P<eid>\d+)"):
+    """Shows the SG one saved event, such as which secret Gift a player used."""
+
+    def __init__(self, event_id: int):
+        super().__init__(discord.ui.Button(label="SG", emoji="🔒", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"sp:sgnote:{event_id}"))
+        self.event_id = event_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["eid"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await guarded(interaction, self._run(interaction))
+
+    async def _run(self, interaction: discord.Interaction):
+        bot = interaction.client
+        row = await bot.store.get_event(self.event_id)
+        if row is None or not is_sg(interaction.user, bot.get_channel(row["game_channel_id"])):
+            raise UserError("This button is for the SG.")
+        await interaction.response.send_message(row["text"], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+
 class UndoLogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:undo:(?P<lid>\d+)"):
     def __init__(self, log_id: int):
-        super().__init__(discord.ui.Button(label="Undo", style=discord.ButtonStyle.secondary, custom_id=f"sp:undo:{log_id}"))
+        super().__init__(discord.ui.Button(label="Undo (SG)", style=discord.ButtonStyle.secondary, custom_id=f"sp:undo:{log_id}"))
         self.log_id = log_id
 
     @classmethod
@@ -672,11 +799,14 @@ class UndoLogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:und
         await bot.store.mark_log_undone(self.log_id)
         await update_pin(bot, session)
         await interaction.response.edit_message(content=f"{interaction.message.content}\nUndone by {interaction.user.display_name}.", view=None)
+        game = await bot.store.get_game(session.game_channel_id)
+        await record(bot, game, f"{interaction.user.display_name} undid a Momentum change: {row['reason']} ({row['delta']:+d}).",
+                     channel_id=session.thread_id)
 
 
 class SnapshotUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:snap:(?P<sid>\d+)"):
     def __init__(self, snap_id: int):
-        super().__init__(discord.ui.Button(label="Undo reset", style=discord.ButtonStyle.secondary, custom_id=f"sp:snap:{snap_id}"))
+        super().__init__(discord.ui.Button(label="Undo reset (SG)", style=discord.ButtonStyle.secondary, custom_id=f"sp:snap:{snap_id}"))
         self.snap_id = snap_id
 
     @classmethod
@@ -697,6 +827,8 @@ class SnapshotUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"s
             raise UserError("That reset was already undone.")
         await update_pin(bot, restored)
         await interaction.response.edit_message(content=f"{interaction.message.content}\nUndone by {interaction.user.display_name}.", view=None)
+        game = await bot.store.get_game(session.game_channel_id)
+        await record(bot, game, f"{interaction.user.display_name} undid the session reset.", channel_id=session.thread_id)
 
 
 class ArchiveButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:archive:(?P<tid>\d+)"):
@@ -720,4 +852,5 @@ class ArchiveButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:arc
             await say(interaction, "Discord didn't let the bot archive this thread. It needs Manage Threads.")
 
 
-DYNAMIC_ITEMS = [VoteButton, SpendButton, RerollButton, RequestButton, UndoLogButton, SnapshotUndoButton, ArchiveButton]
+DYNAMIC_ITEMS = [VoteButton, SpendButton, RerollButton, RequestButton, UndoLogButton, SnapshotUndoButton, ArchiveButton,
+                 SGRollButton, SGNoteButton]

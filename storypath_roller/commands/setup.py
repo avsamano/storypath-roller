@@ -11,7 +11,7 @@ import yaml
 from discord import app_commands
 from discord.ext import commands
 
-from ..core import UserError, context, describe_resources, pick_character, require_sg, sg_log
+from ..core import UserError, context, describe_resources, pick_character, record, require_sg
 from ..dice import RollResult
 from ..permissions import campaign_channel, is_sg
 from ..render import outcome_line
@@ -40,8 +40,13 @@ class ConfirmImport(discord.ui.View):
         verb = "Updated" if replaced else "Imported"
         await interaction.response.edit_message(content=f"{verb} {char.name}.", embed=None, view=None)
         game = await store.get_game(self.game_channel_id)
-        owner = f"<@{self.owner_id}>" if self.owner_id else "no owner (NPC)"
-        await sg_log(interaction.client, game, f"{interaction.user.mention} {verb.lower()} {char.name} in <#{self.game_channel_id}>, owner {owner}.")
+        owner = f"<@{self.owner_id}>" if self.owner_id else "the SG, as an NPC"
+        note = f"📄 {interaction.user.mention} {verb.lower()} {char.name}'s sheet. {char.name} belongs to {owner}."
+        try:
+            await interaction.channel.send(note, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            pass
+        await record(interaction.client, game, note.removeprefix("📄 "), channel_id=interaction.channel_id, character_id=char.id)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -97,9 +102,9 @@ class SetupCog(commands.Cog):
 
     # /game
 
-    @game.command(name="setup", description="Start a game in this campaign channel and pick the SG log channel")
-    @app_commands.describe(sg_log="A private channel where the bot sends the SG secret rolls, hidden results, and undo buttons")
-    async def game_setup(self, interaction: discord.Interaction, sg_log: discord.TextChannel):
+    @game.command(name="setup", description="Start a game in this campaign channel")
+    @app_commands.describe(sg_log="Optional: a private channel that gets a copy of everything /log shows")
+    async def game_setup(self, interaction: discord.Interaction, sg_log: discord.TextChannel | None = None):
         if isinstance(interaction.channel, discord.Thread):
             raise UserError("Run /game setup in the campaign channel itself, not in a thread.")
         campaign = campaign_channel(interaction.channel)
@@ -108,19 +113,44 @@ class SetupCog(commands.Cog):
         if not is_sg(interaction.user, campaign):
             raise UserError("Only this channel's SG can set up a game here. An admin makes someone SG by allowing them "
                             "Manage Threads in this channel's own permissions.")
-        game = await self.bot.store.setup_game(campaign.id, interaction.guild.id, sg_log.id)
-        await interaction.response.send_message(
-            f"Game ready in {campaign.mention}. The SG log is {sg_log.mention}. Players can now load characters with /sheet import.",
-            ephemeral=True)
-        await sg_log.send(f"This is the SG log for {campaign.mention}.", allowed_mentions=discord.AllowedMentions.none())
+        await self.bot.store.setup_game(campaign.id, interaction.guild.id, sg_log.id if sg_log else None)
+        text = f"Game ready in {campaign.mention}. Players can now load characters with /sheet import."
+        if sg_log:
+            text += f" {sg_log.mention} gets a copy of the game's history."
+        await interaction.response.send_message(text, ephemeral=True)
+        if sg_log:
+            await sg_log.send(f"This channel gets a copy of {campaign.mention}'s history.",
+                              allowed_mentions=discord.AllowedMentions.none())
 
-    @game.command(name="settings", description="Change how long Momentum votes wait (SG)")
-    @app_commands.describe(vote_hours="Hours before silent players count as a yes")
-    async def game_settings(self, interaction: discord.Interaction, vote_hours: app_commands.Range[int, 1, 168]):
+    @game.command(name="settings", description="Change how long Momentum votes wait, or the SG log channel (SG)")
+    @app_commands.describe(vote_hours="Hours before silent players count as a yes",
+                           sg_log="A private channel that gets a copy of everything /log shows",
+                           sg_log_off="Stop copying the history to a channel")
+    async def game_settings(self, interaction: discord.Interaction, vote_hours: app_commands.Range[int, 1, 168] | None = None,
+                            sg_log: discord.TextChannel | None = None, sg_log_off: bool = False):
         ctx = await context(interaction)
         require_sg(ctx)
-        await ctx.store.set_vote_hours(ctx.game.channel_id, vote_hours)
-        await interaction.response.send_message(f"Momentum votes now wait {vote_hours} hours.", ephemeral=True)
+        if vote_hours is None and sg_log is None and not sg_log_off:
+            hours = ctx.game.vote_hours
+            log_text = f"<#{ctx.game.sg_log_channel_id}>" if ctx.game.sg_log_channel_id else "off"
+            await interaction.response.send_message(
+                f"Momentum votes wait {hours} hours. SG log channel: {log_text}.", ephemeral=True)
+            return
+        if sg_log and sg_log_off:
+            raise UserError("Pick a log channel or turn it off, not both.")
+        changes = []
+        if vote_hours is not None:
+            await ctx.store.set_vote_hours(ctx.game.channel_id, vote_hours)
+            changes.append(f"Momentum votes now wait {vote_hours} hours.")
+        if sg_log:
+            await ctx.store.set_sg_log(ctx.game.channel_id, sg_log.id)
+            changes.append(f"{sg_log.mention} now gets a copy of the game's history.")
+            await sg_log.send(f"This channel gets a copy of {ctx.campaign.mention}'s history.",
+                              allowed_mentions=discord.AllowedMentions.none())
+        if sg_log_off:
+            await ctx.store.set_sg_log(ctx.game.channel_id, None)
+            changes.append("The SG log channel is off. /log still has the history.")
+        await interaction.response.send_message(" ".join(changes), ephemeral=True)
 
     # /sheet
 
@@ -198,8 +228,9 @@ class SetupCog(commands.Cog):
         except SheetError as err:
             raise UserError("That change breaks the sheet: " + "; ".join(err.problems[:5]))
         await ctx.store.update_sheet_yaml(char.id, text)
-        await interaction.response.send_message(f"{char.name}: {display(key)} {old} → {value}.", ephemeral=True)
-        await sg_log(ctx, ctx.game, f"{ctx.user.mention} changed {char.name}'s {display(key)} from {old} to {value}.")
+        note = f"{ctx.user.mention} changed {char.name}'s {display(key)} from {old} to {value}."
+        await interaction.response.send_message(f"📄 {note}", allowed_mentions=discord.AllowedMentions.none())
+        await record(ctx, ctx.game, note, character_id=char.id)
 
     @sheet.command(name="export", description="Download a character's template file")
     @app_commands.autocomplete(character=character_autocomplete)
@@ -234,8 +265,8 @@ class SetupCog(commands.Cog):
         if status.value != "npc" and char.owner_id is None and status.value in ("active", "away"):
             raise UserError(f"{char.name} has no player. Give them one with /roster owner first.")
         await ctx.store.set_status(char.id, status.value)
-        await interaction.response.send_message(f"{char.name} is now {status.value}.", ephemeral=True)
-        await sg_log(ctx, ctx.game, f"{ctx.user.mention} set {char.name} to {status.value}.")
+        await interaction.response.send_message(f"📋 {char.name} is now {status.value}.")
+        await record(ctx, ctx.game, f"{ctx.user.mention} set {char.name} to {status.value}.", character_id=char.id)
 
     @roster.command(name="owner", description="Give a character to a different player, or make them an NPC (SG)")
     @app_commands.autocomplete(character=character_autocomplete)
@@ -250,9 +281,9 @@ class SetupCog(commands.Cog):
         elif char.status == "npc":
             await ctx.store.set_status(char.id, "active")
         who = player.mention if player else "the SG as an NPC"
-        await interaction.response.send_message(f"{char.name} now belongs to {who}.", ephemeral=True,
+        await interaction.response.send_message(f"📋 {char.name} now belongs to {who}.",
                                                 allowed_mentions=discord.AllowedMentions.none())
-        await sg_log(ctx, ctx.game, f"{ctx.user.mention} gave {char.name} to {who}.")
+        await record(ctx, ctx.game, f"{ctx.user.mention} gave {char.name} to {who}.", character_id=char.id)
 
     # /status
 
@@ -270,8 +301,9 @@ class SetupCog(commands.Cog):
         if char.status != "active":
             raise UserError(f"{char.name} is {char.status}, not active.")
         await ctx.store.set_status(char.id, "away", until)
-        await interaction.response.send_message(f"{char.name} is away" + (f" until {until}." if until else "."), ephemeral=True)
-        await sg_log(ctx, ctx.game, f"{char.name} is away" + (f" until {until}." if until else "."))
+        note = f"{char.name} is away" + (f" until {until}." if until else ".")
+        await interaction.response.send_message(f"📋 {note}")
+        await record(ctx, ctx.game, note, character_id=char.id)
 
     @status.command(name="back", description="Mark your character active again")
     @app_commands.autocomplete(character=character_autocomplete)
@@ -288,8 +320,8 @@ class SetupCog(commands.Cog):
         if char.status != "away":
             raise UserError(f"{char.name} isn't away.")
         await store.set_status(char.id, "active")
-        await interaction.response.send_message(f"Welcome back. {char.name} is active.", ephemeral=True)
-        await sg_log(ctx, ctx.game, f"{char.name} is back.")
+        await interaction.response.send_message(f"📋 {char.name} is back and active.")
+        await record(ctx, ctx.game, f"{char.name} is back.", character_id=char.id)
 
     # /rolls
 
@@ -321,6 +353,35 @@ class SetupCog(commands.Cog):
             lines.append(f"{when}{tag}: {result.spec.label}, {out} {link}".strip())
         await interaction.response.send_message("\n".join(lines)[:1900], ephemeral=True)
 
+    # /log
+
+    @app_commands.command(name="log", description="The game's recent history, including hidden results (SG)")
+    @app_commands.guild_only()
+    @app_commands.autocomplete(character=character_autocomplete)
+    @app_commands.describe(character="Only show events for this character", count="How many events to show")
+    async def log_command(self, interaction: discord.Interaction, character: str | None = None,
+                          count: app_commands.Range[int, 1, 50] = 20):
+        ctx = await context(interaction)
+        require_sg(ctx)
+        char_id = None
+        if character:
+            char = await pick_character(ctx, character, for_roll=False)
+            char_id = char.id
+        rows = await ctx.store.events(ctx.game.channel_id, char_id, count)
+        if not rows:
+            raise UserError("Nothing in the history yet.")
+        lines = []
+        for r in reversed(rows):
+            where = f" <#{r['channel_id']}>" if r["channel_id"] and r["channel_id"] != ctx.game.channel_id else ""
+            lines.append(f"<t:{int(r['created_at'])}:R>{where} {r['text']}")
+        text = ""
+        for line in reversed(lines):  # keep the newest when it's too long
+            if len(text) + len(line) + 1 > 4000:
+                break
+            text = line + "\n" + text
+        embed = discord.Embed(title="Game history" + (f": {char.name}" if char_id else ""), description=text.strip())
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
     # /help
 
     @app_commands.command(name="help", description="How to use Storypath Roller")
@@ -332,7 +393,8 @@ class SetupCog(commands.Cog):
             "/momentum, /inspiration, /gift, /injury, /initiative, /rolls, /status\n\n"
             "**Storyguide**\n"
             "/game setup, /session start, /session practice, /session cast, /session reset, /session end\n"
-            "/scene new, /request, /roster, /momentum add or set or reset or undo, /inspiration give\n\n"
+            "/scene new, /request, /roster, /momentum add or set or reset or undo, /inspiration give or set, /log\n"
+            "The 🔒 SG button on a roll shows you hidden results and lets you undo Consolation.\n\n"
             "The SG of a campaign channel is whoever has Manage Threads in that channel's own permissions."
         )
         await interaction.response.send_message(text, ephemeral=True)

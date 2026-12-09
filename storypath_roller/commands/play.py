@@ -8,11 +8,11 @@ from discord.ext import commands
 from .. import dice, momentum as M
 from ..core import (
     UserError, add_momentum, context, injury_penalty, pick_character, post_roll, require_session, require_sg,
-    settle_vote, sg_log, update_pin, voters_for,
+    record, settle_vote, update_pin, voters_for,
 )
 from ..sheet import SheetError, parse_pool
 from ..sheet import INJURY_PENALTY
-from ..ui import PanelState, VoteButton, open_panel
+from ..ui import PanelState, SGNoteButton, UndoLogButton, VoteButton, open_panel
 from .common import AGAIN_CHOICES, FACET_CHOICES, LEVEL_CHOICES, character_autocomplete, gift_autocomplete, trick_autocomplete
 
 
@@ -34,7 +34,7 @@ class PlayCog(commands.Cog):
         character="Which character, if you have more than one",
         enh="Enhancement", diff="Difficulty", comp="Complication", momentum="Momentum to spend for extra dice",
         again="10-again, 9-again, or 8-again", facet="Spend 1 Inspiration on a Facet", injured="Apply your worst injury penalty",
-        note="What you're attempting", secret="SG only: send the result to the SG log", name="SG only: roll as a one-off NPC with a number pool",
+        note="What you're attempting", secret="SG only: only you see the result", name="SG only: roll as a one-off NPC with a number pool",
     )
     @app_commands.choices(again=AGAIN_CHOICES, facet=FACET_CHOICES)
     @app_commands.autocomplete(character=character_autocomplete)
@@ -55,7 +55,9 @@ class PlayCog(commands.Cog):
                                  enhancement=enh, difficulty=diff if diff is not None else 1,
                                  complications=[comp] if comp else [], momentum=momentum, note=note or "")
             await interaction.response.send_message("Rolling.", ephemeral=True)
-            await post_roll(ctx, character=None, actor=name, spec=spec, secret=secret)
+            shown = await post_roll(ctx, character=None, actor=name, spec=spec, secret=secret)
+            if shown:
+                await interaction.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1])
             return
 
         char = await pick_character(ctx, character)
@@ -88,10 +90,13 @@ class PlayCog(commands.Cog):
         )
         await interaction.response.send_message("Rolling.", ephemeral=True)
         try:
-            await post_roll(ctx, character=char, actor=sheet.roll_name, spec=spec,
-                            facet=facet.value if facet else None, secret=secret)
+            shown = await post_roll(ctx, character=char, actor=sheet.roll_name, spec=spec,
+                                    facet=facet.value if facet else None, secret=secret)
         except UserError as exc:
             await interaction.edit_original_response(content=str(exc))
+            return
+        if shown:
+            await interaction.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1])
 
     # /initiative
 
@@ -189,8 +194,12 @@ class PlayCog(commands.Cog):
         ctx = await context(interaction)
         require_sg(ctx)
         session = require_session(ctx)
-        new = await add_momentum(self.bot, ctx.game, session, amount, reason, ctx.user.id)
-        await interaction.response.send_message(f"Momentum is now {new}.", ephemeral=True)
+        new, log_id = await add_momentum(self.bot, ctx.game, session, amount, reason, ctx.user.id)
+        view = None
+        if log_id:
+            view = discord.ui.View(timeout=None)
+            view.add_item(UndoLogButton(log_id))
+        await interaction.response.send_message(f"Momentum is now {new}.", view=view or discord.utils.MISSING, ephemeral=True)
 
     @momentum.command(name="set", description="Set the pool to any number (SG)")
     async def momentum_set(self, interaction: discord.Interaction, value: app_commands.Range[int, 0, 99]):
@@ -199,6 +208,7 @@ class PlayCog(commands.Cog):
         session = require_session(ctx)
         await ctx.store.set_momentum(session, value, "set by SG", ctx.user.id)
         await update_pin(self.bot, session)
+        await record(ctx, ctx.game, f"{ctx.user.display_name} set Momentum to {value}.")
         await interaction.response.send_message(f"Momentum set to {value}.", ephemeral=True)
 
     @momentum.command(name="reset", description="Put the pool back to its starting value (SG)")
@@ -209,6 +219,7 @@ class PlayCog(commands.Cog):
         start = M.starting_pool(await ctx.store.counted_players(session))
         await ctx.store.set_momentum(session, start, "reset by SG", ctx.user.id)
         await update_pin(self.bot, session)
+        await record(ctx, ctx.game, f"{ctx.user.display_name} reset Momentum to {start}.")
         await interaction.response.send_message(f"Momentum reset to {start}.", ephemeral=True)
 
     @momentum.command(name="undo", description="Undo the last Momentum change (SG)")
@@ -222,6 +233,7 @@ class PlayCog(commands.Cog):
         await ctx.store.change_momentum(session, -row["delta"], f"undo: {row['reason']}", ctx.user.id, cap_applies=False)
         await ctx.store.mark_log_undone(row["id"])
         await update_pin(self.bot, session)
+        await record(ctx, ctx.game, f"{ctx.user.display_name} undid a Momentum change: {row['reason']} ({row['delta']:+d}).")
         await interaction.response.send_message(f"Undid: {row['reason']} ({row['delta']:+d}).", ephemeral=True)
 
     # /inspiration and /gift
@@ -250,7 +262,8 @@ class PlayCog(commands.Cog):
         tag = " [practice]" if ctx.session is None or ctx.session.practice else ""
         await interaction.response.send_message(
             f"{char.sheet.roll_name} spends {amount} Inspiration: {reason}. {res.inspiration} left.{tag}")
-        await sg_log(ctx, ctx.game, f"{char.name} spent {amount} Inspiration: {reason}.{tag}")
+        await record(ctx, ctx.game, f"{char.name} spent {amount} Inspiration: {reason}. {res.inspiration} left.{tag}",
+                     character_id=char.id)
 
     @inspiration.command(name="give", description="Give Inspiration back to a character (SG)")
     @app_commands.autocomplete(character=character_autocomplete)
@@ -264,6 +277,8 @@ class PlayCog(commands.Cog):
         await ctx.store.save_resources(res)
         await interaction.response.send_message(
             f"{char.sheet.roll_name} regains Inspiration{f' ({reason})' if reason else ''}. Now {res.inspiration}.")
+        await record(ctx, ctx.game, f"{ctx.user.display_name} gave {char.name} Inspiration{f' ({reason})' if reason else ''}. "
+                                    f"Now {res.inspiration}.", character_id=char.id)
 
     @inspiration.command(name="set", description="Set a character's current Inspiration (SG)")
     @app_commands.autocomplete(character=character_autocomplete)
@@ -277,6 +292,8 @@ class PlayCog(commands.Cog):
         await ctx.store.save_resources(res)
         await interaction.response.send_message(
             f"{char.sheet.roll_name}'s Inspiration is now {res.inspiration} (was {old}).", ephemeral=True)
+        await record(ctx, ctx.game, f"{ctx.user.display_name} set {char.name}'s Inspiration to {res.inspiration} (was {old}).",
+                     character_id=char.id)
 
     @app_commands.command(name="gift", description="Use a Gift and spend its Inspiration")
     @app_commands.guild_only()
@@ -299,9 +316,13 @@ class PlayCog(commands.Cog):
             text += f" {note}"
         if not g.secret and g.effect:
             text += f"\n> {g.effect}"
-        await interaction.response.send_message(text, allowed_mentions=discord.AllowedMentions.none())
+        event = await record(ctx, ctx.game, f"{char.name} used {g.name}{' (secret)' if g.secret else ''}{cost_note}."
+                                            + (f" {note}" if note else ""), character_id=char.id)
+        view = discord.utils.MISSING
         if g.secret:
-            await sg_log(ctx, ctx.game, f"{char.name} used {g.name}.")
+            view = discord.ui.View(timeout=None)
+            view.add_item(SGNoteButton(event))
+        await interaction.response.send_message(text, view=view, allowed_mentions=discord.AllowedMentions.none())
 
     # /injury
 
@@ -323,9 +344,16 @@ class PlayCog(commands.Cog):
                 raise UserError(f"{name} is already Taken Out.")
             res.taken_out = True
             await ctx.store.save_resources(res)
-            await interaction.response.send_message(f"💥 {name} has no boxes left and is **Taken Out**.")
+            text = f"💥 {name} has no boxes left and is **Taken Out**."
+            view = discord.utils.MISSING
             if ctx.session:
-                await add_momentum(self.bot, ctx.game, ctx.session, M.TAKEN_OUT_MOMENTUM, f"{name} Taken Out", None)
+                new, log_id = await add_momentum(self.bot, ctx.game, ctx.session, M.TAKEN_OUT_MOMENTUM, f"{name} Taken Out", None)
+                text += f" The group gains {M.TAKEN_OUT_MOMENTUM} Momentum (now {new})."
+                if log_id:
+                    view = discord.ui.View(timeout=None)
+                    view.add_item(UndoLogButton(log_id))
+            await interaction.response.send_message(text, view=view)
+            await record(ctx, ctx.game, f"{char.name} was Taken Out.", character_id=char.id)
             return
         if level.value not in open_boxes:
             left = ", ".join(sorted(set(b.title() for b in open_boxes)))
@@ -335,6 +363,7 @@ class PlayCog(commands.Cog):
         pen = INJURY_PENALTY[level.value]
         await interaction.response.send_message(
             f"🩸 {name} takes an {level.value.title()} Condition (+{pen} Complication on related actions).")
+        await record(ctx, ctx.game, f"{char.name} took an {level.value.title()} Condition.", character_id=char.id)
 
     @injury.command(name="heal", description="Clear an Injury Condition box")
     @app_commands.choices(level=LEVEL_CHOICES)
@@ -349,6 +378,7 @@ class PlayCog(commands.Cog):
         res.taken_out = False
         await ctx.store.save_resources(res)
         await interaction.response.send_message(f"{char.sheet.roll_name} heals an {level.value.title()} Condition.")
+        await record(ctx, ctx.game, f"{char.name} healed an {level.value.title()} Condition.", character_id=char.id)
 
 
 async def setup(bot):

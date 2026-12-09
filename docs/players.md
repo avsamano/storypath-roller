@@ -47,11 +47,11 @@ Each player in the session and the SG get Approve and Reject buttons, and the pl
 
 ## Rerolls
 
-Some Edges let you reroll, such as Weak Spots. Press Reroll on your result and name the Edge. The bot rolls the pool again, keeps the original dice on the post crossed out, and notes the reroll in the SG log. Each roll can be rerolled once.
+Some Edges let you reroll, such as Weak Spots. Press Reroll on your result and name the Edge. The bot rolls the pool again, keeps the original dice on the post crossed out, and notes which Edge you used. Each roll can be rerolled once.
 
 ## Inspiration and Gifts
 
-`/gift` lists your Gifts. Picking one takes its Inspiration cost, if it has one, and posts that you used it. A Gift that adds Enhancement also shows in the roll panel's Bonuses list. Gifts marked secret post without their name. `/inspiration spend` covers Dramatic Editing, Extraordinary Effort, Talented Defense, and anything else. `/inspiration show` shows what you have left and your injury boxes.
+`/gift` lists your Gifts. Picking one takes its Inspiration cost, if it has one, and posts that you used it. A Gift that adds Enhancement also shows in the roll panel's Bonuses list. Gifts marked secret post without their name, and only the SG can see which one it was. `/inspiration spend` covers Dramatic Editing, Extraordinary Effort, Talented Defense, and anything else. `/inspiration show` shows what you have left and your injury boxes.
 
 ## Injuries
 

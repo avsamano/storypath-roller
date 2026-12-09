@@ -31,7 +31,7 @@ Momentum 4/12
 2. Run the `avsamano/storypath-roller` image from Docker Hub with `DISCORD_TOKEN` set to that token and a folder mapped to `/data`. [Installing and Hosting](docs/hosting.md) covers Docker apps, Compose, and the command line.
 3. Invite the bot and give it permissions in your campaign channels.
 4. In each campaign channel's own permissions, allow Manage Threads for that campaign's Storyguide.
-5. The Storyguide runs `/game setup` in the campaign channel and picks a private SG log channel.
+5. The Storyguide runs `/game setup` in the campaign channel.
 6. Each player fills in the [character template](docs/character-template.md) and loads it with `/sheet import`.
 7. The Storyguide runs `/session start` in a thread, and players type `/roll`.
 

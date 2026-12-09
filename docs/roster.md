@@ -35,7 +35,7 @@ A player can be away and come back, leave and return, or hand a character to the
 
 ## Changing Status
 
-- Players mark themselves away and back with `/status away` and `/status back`. They can add a return date to `/status away`, and the SG gets a reminder that day.
-- The SG changes any status with `/roster set`, and the bot posts each change in the SG log.
+- Players mark themselves away and back with `/status away` and `/status back`. They can add a return date to `/status away`, and the bot reminds the SG in the campaign channel that day.
+- The SG changes any status with `/roster set`, and the bot posts each change in the channel.
 - To replace a dead or retired character, the player imports a new sheet. The new character starts active, and the old one keeps its status and history.
 - The SG can hand any character to a different player with `/roster owner`, or make them an NPC by leaving the player blank. The character keeps its sheet, resources, and history.

@@ -115,6 +115,15 @@ CREATE TABLE IF NOT EXISTS momentum_log (
     undone INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_channel_id INTEGER NOT NULL,
+    channel_id INTEGER,
+    character_id INTEGER,
+    text TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_game ON events(game_channel_id, id);
 CREATE TABLE IF NOT EXISTS snapshots (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id INTEGER NOT NULL,
@@ -253,13 +262,36 @@ class Store:
     async def setup_game(self, channel_id: int, guild_id: int, sg_log_channel_id: int | None) -> Game:
         await self._run(
             "INSERT INTO games(channel_id, guild_id, sg_log_channel_id, created_at) VALUES (?,?,?,?) "
-            "ON CONFLICT(channel_id) DO UPDATE SET sg_log_channel_id=excluded.sg_log_channel_id",
+            "ON CONFLICT(channel_id) DO UPDATE SET sg_log_channel_id=COALESCE(excluded.sg_log_channel_id, sg_log_channel_id)",
             (channel_id, guild_id, sg_log_channel_id, now()),
         )
         return await self.get_game(channel_id)
 
     async def set_vote_hours(self, channel_id: int, hours: int) -> None:
         await self._run("UPDATE games SET vote_hours=? WHERE channel_id=?", (hours, channel_id))
+
+    async def set_sg_log(self, channel_id: int, sg_log_channel_id: int | None) -> None:
+        await self._run("UPDATE games SET sg_log_channel_id=? WHERE channel_id=?", (sg_log_channel_id, channel_id))
+
+    # Events (the history /log shows)
+
+    async def add_event(self, game_channel_id: int, text: str, channel_id: int | None = None,
+                        character_id: int | None = None) -> int:
+        return await self._run(
+            "INSERT INTO events(game_channel_id, channel_id, character_id, text, created_at) VALUES (?,?,?,?,?)",
+            (game_channel_id, channel_id, character_id, text, now()),
+        )
+
+    async def get_event(self, event_id: int) -> aiosqlite.Row | None:
+        return await self._one("SELECT * FROM events WHERE id=?", (event_id,))
+
+    async def events(self, game_channel_id: int, character_id: int | None = None, limit: int = 20) -> list[aiosqlite.Row]:
+        if character_id is not None:
+            return await self._all(
+                "SELECT * FROM events WHERE game_channel_id=? AND character_id=? ORDER BY id DESC LIMIT ?",
+                (game_channel_id, character_id, limit))
+        return await self._all("SELECT * FROM events WHERE game_channel_id=? ORDER BY id DESC LIMIT ?",
+                               (game_channel_id, limit))
 
     # Characters
 

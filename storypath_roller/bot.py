@@ -8,7 +8,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .core import UserError, settle_vote, sg_log
+from .core import UserError, record, settle_vote
+from .permissions import sg_mentions
 from .db import Store
 from .ui import DYNAMIC_ITEMS
 
@@ -98,11 +99,24 @@ class RollerBot(commands.Bot):
                 for char in await self.store.away_due(today):
                     game = await self.store.get_game(char.game_channel_id)
                     if game:
-                        await sg_log(self, game, f"{char.name} was due back today ({char.away_until}). "
-                                                 "Mark them active with /roster set when they return.")
+                        await self._away_reminder(game, char)
                     await self.store.clear_away_reminder(char.id)
         except Exception:
             log.exception("Housekeeping failed")
+
+    async def _away_reminder(self, game, char) -> None:
+        text = (f"{char.name} was due back today ({char.away_until}). "
+                "Their player can use /status back, or the SG can use /roster set.")
+        await record(self, game, text, character_id=char.id)
+        campaign = self.get_channel(game.channel_id)
+        if campaign is None:
+            return
+        mentions = " ".join(sg_mentions(campaign))
+        try:
+            await campaign.send(f"📋 {mentions} {text}".replace("  ", " "),
+                                allowed_mentions=discord.AllowedMentions(users=True, roles=True))
+        except discord.HTTPException:
+            log.warning("Couldn't post the away reminder in %s", game.channel_id, exc_info=True)
 
     @housekeeping.before_loop
     async def _wait_ready(self) -> None:

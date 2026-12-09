@@ -6,7 +6,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import momentum as M
-from ..core import UserError, context, pick_character, require_session, require_sg, settle_vote, sg_log, update_pin
+from ..core import UserError, context, pick_character, record, require_session, require_sg, settle_vote, update_pin
 from ..sheet import SheetError, parse_pool
 from ..ui import ArchiveButton, RequestButton, SnapshotUndoButton
 from .common import character_autocomplete
@@ -34,8 +34,9 @@ class ResetConfirm(discord.ui.View):
         await update_pin(self.cog.bot, session)
         view = discord.ui.View(timeout=None)
         view.add_item(SnapshotUndoButton(snap))
-        await sg_log(ctx, ctx.game, f"<#{session.thread_id}> was reset by {ctx.user.mention}.\n{self.preview}", view=view)
-        await ctx.channel.send("🔄 The SG reset the session: Momentum and Inspiration are back to their starting values.")
+        await ctx.channel.send("🔄 The SG reset the session: Momentum and Inspiration are back to their starting values.",
+                               view=view)
+        await record(ctx, ctx.game, f"{ctx.user.display_name} reset the session.\n{self.preview}", channel_id=session.thread_id)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button):
@@ -66,7 +67,7 @@ class EndConfirm(discord.ui.View):
         view.add_item(ArchiveButton(session.thread_id))
         kind = "Practice session" if session.practice else "Session"
         await ctx.channel.send(f"🏁 {kind} ended. Rolls here no longer change Momentum or characters.", view=view)
-        await sg_log(ctx, ctx.game, f"<#{session.thread_id}>: {kind.lower()} ended.")
+        await record(ctx, ctx.game, f"{kind} ended.", channel_id=session.thread_id)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button):
@@ -99,7 +100,7 @@ class SessionCog(commands.Cog):
             parts.append("Inspiration, injuries, and other changes stay in this thread.")
         await interaction.response.send_message(" ".join(parts))
         await update_pin(self.bot, session)
-        await sg_log(ctx, ctx.game, f"{word} started in <#{interaction.channel.id}> with {names}.")
+        await record(ctx, ctx.game, f"{word} started with Momentum {session.momentum}. Cast: {names}.")
 
     START_HELP = {
         "momentum": "Leave blank for a fresh pool. When joining a thread already in play, set the pool it has now.",
@@ -188,7 +189,7 @@ class SessionCog(commands.Cog):
     @app_commands.guild_only()
     @app_commands.describe(
         character="Who rolls", pool="Traits, like Presence + Persuasion", difficulty="Difficulty",
-        complication="Complication", hidden="Keep the Difficulty secret. The full result goes to the SG log.",
+        complication="Complication", hidden="Keep the Difficulty secret. The roll gets an SG button that shows you the full result.",
         note="What's at stake", character2="Another character", character3="Another character",
         opposed_by="Name of an NPC rolling against them", opposed_pool="That NPC's dice pool",
     )

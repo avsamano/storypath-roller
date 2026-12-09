@@ -29,7 +29,7 @@ The published image runs on both Intel/AMD and ARM machines.
 | Permission | Used for |
 | --- | --- |
 | View Channels | Seeing the campaign channel and its threads |
-| Send Messages | Posting rolls, votes, and the SG log |
+| Send Messages | Posting rolls, votes, and sheet changes |
 | Send Messages in Threads | Posting in session threads |
 | Embed Links | Roll results and the Momentum tracker |
 | Attach Files | Sending sheet templates and exports |
@@ -98,8 +98,7 @@ The image lists `DISCORD_TOKEN`, `TZ`, `PUID`, and `PGID`, so Docker apps that r
 ## Server Permissions
 
 1. Give the bot View Channels, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Read Message History, and Pin Messages in each campaign channel and its threads.
-2. Make a private SG log channel that only the Storyguide and the bot can see.
-3. Give the Storyguide Manage Threads in the campaign channel's own permissions, then have them run `/game setup` in the campaign channel.
+2. Give the Storyguide Manage Threads in the campaign channel's own permissions, then have them run `/game setup` in the campaign channel.
 
 One copy of the bot can run any number of campaigns in the same server, each in its own channel with its own SG. The bot also needs Manage Threads if the SG wants its Archive button to work.
 
