@@ -1,0 +1,135 @@
+# Storypath Roller character template, version 1
+#
+# Fill in the values after each colon, then load the file with /sheet import.
+# Lines starting with # are notes for you. The bot ignores them.
+# Leave anything you don't have blank or delete the line.
+# Add secret: true to any item that other players shouldn't see.
+# Secret items show only to you and the SG.
+
+character:
+  name: ""            # Full name
+  short_name: ""      # Name shown on rolls. Leave blank to use the full name
+  tier: Talent        # Mundane, Talent, Psion, Proxy, Nova, or Aberrant. Sets the target number
+  concept: ""
+  favored_approach: "" # Force, Finesse, or Resilience
+  moment_of_inspiration: ""
+  image: ""           # Optional link to a portrait for roll posts
+
+# Rate every Attribute from 1 to 5. The injury track comes from Stamina.
+attributes:
+  intellect: 1
+  cunning: 1
+  resolve: 1
+  might: 1
+  dexterity: 1
+  stamina: 1
+  presence: 1
+  manipulation: 1
+  composure: 1
+
+# Rate every Skill from 0 to 5.
+skills:
+  aim: 0
+  athletics: 0
+  close_combat: 0
+  command: 0
+  culture: 0
+  empathy: 0
+  enigmas: 0
+  humanities: 0
+  integrity: 0
+  larceny: 0
+  medicine: 0
+  persuasion: 0
+  pilot: 0
+  science: 0
+  survival: 0
+  technology: 0
+
+# The bot works out each specialty's Enhancement from its Skill's rating.
+specialties:
+  - skill: ""
+    name: ""
+
+# One entry per Path. Path ratings show up in the roll panel for connection rolls.
+paths:
+  - name: ""
+    type: origin      # origin, role, or society
+    rating: 1
+    skills: []        # The Path's four Skills, like [command, persuasion, integrity, humanities]
+    community: ""
+    access: ""
+    contact:
+      name: ""
+      tag: ""         # The contact's story tag
+      enhancement: 2  # What calling on this contact adds when the tag fits
+    notes: ""
+
+# enhancement is optional. Fill it in when the Edge adds successes to a roll,
+# and the Edge shows up in the roll panel's Bonuses list.
+edges:
+  - name: ""
+    dots: 1
+    enhancement:      # Leave blank if the Edge doesn't add to rolls
+    applies_to: ""    # When the bonus counts, like "deceiving someone"
+    effect: ""
+
+skill_tricks:
+  - name: ""
+    skill: ""
+    momentum: 1       # Momentum cost
+    effect: ""
+
+gifts:
+  - name: ""
+    keyword: ""       # Path or Luck, plus the Skill or Attribute keyword
+    inspiration: 1    # Inspiration cost. Use 0 or leave blank for a Gift with no cost
+    enhancement:      # Optional. Fill in when the Gift adds successes to a roll
+    applies_to: ""    # When that bonus counts
+    effect: ""
+
+facets:
+  destructive:
+    rating: 1
+    note: ""
+  intuitive:
+    rating: 1
+    note: ""
+  reflective:
+    rating: 1
+    note: ""
+
+inspiration: 3        # Maximum Inspiration
+
+defense: 1
+armor:
+  name: ""
+  hard: 0
+  soft: 0
+
+gear:
+  - name: ""
+    enhancement:      # Leave blank if it doesn't add to rolls
+    applies_to: ""
+
+weapons:
+  - name: ""
+    enhancement: 1
+    range: ""
+    damage: ""        # Blunt, Edged, Ballistic, and so on
+    tags: []
+
+aspirations:
+  - text: ""
+    term: short       # short or long
+
+# Saved rolls appear at the top of the roll panel. bonuses names items from
+# your specialties, edges, gear, weapons, or path contacts.
+quick_rolls:
+  - name: ""
+    attribute: ""
+    skill: ""         # Or a Path name for a connection roll
+    bonuses: []
+    note: ""
+
+notes: ""
