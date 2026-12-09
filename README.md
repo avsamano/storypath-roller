@@ -38,7 +38,7 @@ Momentum 4/12
 
 ## Documentation
 
-The full docs are on the [Wiki](https://github.com/avsamano/storypath-roller/wiki). They're built from the [`docs/`](docs/) folder, so edit them there.
+The full docs are on the [Wiki](https://github.com/avsamano/storypath-roller/wiki). They're built from the [`docs/`](https://github.com/avsamano/storypath-roller/tree/main/docs) folder, so edit them there.
 
 | Page | What it covers |
 | --- | --- |
