@@ -47,9 +47,9 @@ def rewrite_links(text: str, repo: str) -> str:
         name = Path(path).name
         if name in PAGES and not path.startswith(".."):
             return f"]({PAGES[name]}{anchor})"
-        clean = path.lstrip("./")
-        while clean.startswith("../"):
-            clean = clean[3:]
+        clean = path
+        while clean.startswith(("../", "./")):
+            clean = clean[3:] if clean.startswith("../") else clean[2:]
         return f"](https://github.com/{repo}/blob/main/{clean}{anchor})"
 
     return LINK.sub(fix, text)

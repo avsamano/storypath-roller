@@ -1,6 +1,8 @@
 services:
   storypath-roller:
-    build: .
+    image: avsamano/storypath-roller:latest
+    # To build from this folder's code instead of pulling the published image,
+    # replace the image line above with:  build: .
     container_name: storypath-roller
     restart: unless-stopped
     env_file: .env

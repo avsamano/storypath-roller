@@ -28,13 +28,12 @@ Momentum 4/12
 ## Quick Start
 
 1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications) and copy its token.
-2. Copy `.env.example` to `.env` and paste the token after `DISCORD_TOKEN=`.
-3. Run `docker compose up -d --build`.
-4. Invite the bot and give it permissions in your campaign channels, following [Installing and Hosting](docs/hosting.md).
-5. In each campaign channel's own permissions, allow Manage Threads for that campaign's Storyguide.
-6. The Storyguide runs `/game setup` in the campaign channel and picks a private SG log channel.
-7. Each player fills in the [character template](docs/character-template.md) and loads it with `/sheet import`.
-8. The Storyguide runs `/session start` in a thread, and players type `/roll`.
+2. Run the `avsamano/storypath-roller` image from Docker Hub with `DISCORD_TOKEN` set to that token and a folder mapped to `/data`. [Installing and Hosting](docs/hosting.md) covers Docker apps, Compose, and the command line.
+3. Invite the bot and give it permissions in your campaign channels.
+4. In each campaign channel's own permissions, allow Manage Threads for that campaign's Storyguide.
+5. The Storyguide runs `/game setup` in the campaign channel and picks a private SG log channel.
+6. Each player fills in the [character template](docs/character-template.md) and loads it with `/sheet import`.
+7. The Storyguide runs `/session start` in a thread, and players type `/roll`.
 
 ## Documentation
 
