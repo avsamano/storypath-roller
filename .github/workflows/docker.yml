@@ -88,6 +88,9 @@ jobs:
           echo "Loads its libraries:"
           docker run --rm "$image" python -c "import ssl, sqlite3, ctypes, bz2, lzma, zlib, uuid, xml.parsers.expat, discord, aiosqlite, yaml; print('libraries ok')"
 
+          echo "Draws dice:"
+          docker run --rm "$image" python -c "from storypath_roller import animation as A; d, n = A.render([[9], [10, 8], [1]]); assert n == 'roll.gif' and len(d) > 1000; print('dice ok', len(d))"
+
           echo "Honors TZ:"
           zone="$(docker run --rm -e TZ=America/New_York "$image" python -c "import time; time.tzset(); print(time.tzname[0])")"
           echo "$zone"

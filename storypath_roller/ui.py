@@ -62,6 +62,7 @@ class PanelState:
     locked: bool = False  # Difficulty and Complication set by the SG
     hidden: bool = False
     opposed: tuple[str, int] | None = None
+    secret: bool = False  # SG only: the result goes only to the SG
 
 
 class RollPanel(discord.ui.View):
@@ -138,6 +139,8 @@ class RollPanel(discord.ui.View):
                 lines.append(f"Opposed by {s.opposed[0]}")
             if s.note:
                 lines.append(f"*{s.note}*")
+            if s.secret:
+                lines.append("**Secret**: only you see the result")
             e.description = "\n".join(lines)
         except UserError:
             e.description = "Pick an Attribute and a Skill, or a saved roll."
@@ -163,7 +166,7 @@ class RollPanel(discord.ui.View):
             self.add_item(Step(self, "enh", -1, "Enh −", r))
             self.add_item(Step(self, "enh", +1, "Enh +", r))
             self.add_item(Step(self, "momentum", -1, "Mom −", r, disabled=not self.ctx.session))
-            self.add_item(Step(self, "momentum", +1, "Mom +", r, disabled=not self.ctx.session))
+            self.add_item(Step(self, "momentum", +1, "Mom +", r, disabled=not self.ctx.session or s.secret))
             self.add_item(PageButton(self, "more", "More ▸", r))
             self.add_actions(r + 1)
         else:
@@ -187,6 +190,8 @@ class RollPanel(discord.ui.View):
     def add_actions(self, row: int) -> None:
         self.add_item(RollButton(self, row))
         self.add_item(NoteButton(self, row))
+        if self.ctx.sg and not self.state.request_id:
+            self.add_item(SecretToggle(self, row))
         self.add_item(CancelButton(self, row))
 
     async def refresh(self, interaction: discord.Interaction) -> None:
@@ -373,6 +378,20 @@ class NoteButton(discord.ui.Button):
         await interaction.response.send_modal(NoteModal(self.panel))
 
 
+class SecretToggle(discord.ui.Button):
+    def __init__(self, panel: RollPanel, row: int):
+        on = panel.state.secret
+        super().__init__(label=f"{'✓ ' if on else ''}Secret", row=row,
+                         style=discord.ButtonStyle.primary if on else discord.ButtonStyle.secondary)
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction):
+        self.panel.state.secret = not self.panel.state.secret
+        if self.panel.state.secret:
+            self.panel.state.momentum = 0
+        await self.panel.refresh(interaction)
+
+
 class CancelButton(discord.ui.Button):
     def __init__(self, panel: RollPanel, row: int):
         super().__init__(label="Cancel", style=discord.ButtonStyle.danger, row=row)
@@ -405,13 +424,17 @@ class RollButton(discord.ui.Button):
                 await interaction.edit_original_response(content="That roll request was already used.")
                 return
         try:
-            await post_roll(ctx, character=panel.char, actor=panel.sheet.roll_name, spec=spec, facet=s.facet,
-                            request_id=s.request_id, opposed=s.opposed)
+            shown = await post_roll(ctx, character=panel.char, actor=panel.sheet.roll_name, spec=spec, facet=s.facet,
+                                    request_id=s.request_id, opposed=s.opposed, secret=s.secret)
         except UserError as exc:
             await interaction.edit_original_response(content=str(exc))
             return
         if s.request_id:
             await ctx.store.use_request(s.request_id)
+        if shown:
+            await interaction.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1],
+                                                     attachments=[shown[2]] if shown[2] else [])
+            return
         await interaction.edit_original_response(content="Rolled.")
 
 
@@ -558,7 +581,7 @@ class SpendAmount(discord.ui.Select):
                                        reason=f"+{amount} dice on {result.spec.label}", voters=voters, hours=game.vote_hours)
         await store.set_vote_message(vote.id, row["channel_id"], row["message_id"])
         await interaction.response.edit_message(content="Momentum dice rolled. The vote is on the result.", view=None)
-        await refresh_roll_message(bot, self.roll_id)
+        await refresh_roll_message(bot, self.roll_id, redraw="momentum")
         await update_pin(bot, session)
         if not voters:
             await settle_vote(bot, vote.id, "passed", note="no other players to ask")
@@ -593,7 +616,7 @@ class RerollModal(discord.ui.Modal, title="Reroll"):
         if paid and session and session.active:
             await add_momentum(bot, game, session, -paid, f"{row['actor']}'s Consolation removed by a reroll", None)
         await interaction.response.send_message("Rerolled.", ephemeral=True)
-        await refresh_roll_message(bot, self.roll_id)
+        await refresh_roll_message(bot, self.roll_id, redraw="all")
         await pay_consolation(bot, game, self.roll_id)
         await record(bot, game, f"{row['actor']} rerolled {result.spec.label} using {payload['reroll_edge']}.",
                      channel_id=row["channel_id"], character_id=row["character_id"])

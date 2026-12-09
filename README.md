@@ -7,11 +7,12 @@ The first release covers Talents.
 ## Features
 
 - A click-through roll panel that builds your pool from your sheet, plus a typed shortcut
+- Animated dice that tumble and land on each roll, with exploding 10s and amber Momentum dice
 - Rolls by the book, with 10-again, target numbers by tier, Enhancement only on a success, and the degree of success
 - Character sheets loaded from a simple template file, with secret items hidden from other players
 - A group Momentum pool per session, with a vote on every spend that never holds up the dice
 - Inspiration, Gifts, and injuries that show up only when they matter
-- Roll requests from the Storyguide, with hidden Difficulty, opposed rolls, and secret rolls
+- Panels for the Storyguide's roll requests, NPC and secret rolls, and initiative, with hidden Difficulty and opposed rolls
 - Player and character statuses for away, retired, dead, and NPC characters
 - Practice sessions that never change the real characters, and a roll history nobody can edit
 
@@ -74,4 +75,4 @@ Run the bot outside Docker with `DISCORD_TOKEN=... python -m storypath_roller`. 
 
 Trinity Continuum and Storypath are trademarks of Onyx Path Publishing. This is an unofficial fan project, not affiliated with or endorsed by Onyx Path. The bot applies the rules but doesn't include the rules text, so you'll need the Trinity Continuum Core Rulebook.
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). The dice font is DejaVu Sans Bold, under its own free license in [`storypath_roller/data/fonts`](storypath_roller/data/fonts/LICENSE-DejaVu.txt).

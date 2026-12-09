@@ -1,13 +1,14 @@
 """Shared game actions used by commands and buttons."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import discord
 
-from . import dice, momentum as M, render
+from . import animation, dice, momentum as M, render
 from .db import Character, Game, Resources, Session, Store
 from .permissions import campaign_channel, is_sg
 from .sheet import INJURY_PENALTY, display
@@ -115,6 +116,23 @@ def sg_view_needed(payload: dict) -> bool:
                 or (payload.get("consolation") and not payload.get("consolation_undone")))
 
 
+async def roll_file(game: Game, payload: dict, animate: str = "all") -> discord.File | None:
+    """The dice animation for a roll, or None when the game has it turned off or drawing fails."""
+    if not game.animate:
+        return None
+    result = dice.RollResult.from_dict(payload["result"])
+    try:
+        data, name = await asyncio.to_thread(
+            animation.render, result.base, result.momentum_dice, target=result.spec.target,
+            momentum_state=payload.get("momentum_status"), animate=animate)
+    except Exception:
+        log.exception("Couldn't draw the dice")
+        return None
+    import io
+
+    return discord.File(io.BytesIO(data), filename=name)
+
+
 async def momentum_status(store: Store, session: Session | None) -> str | None:
     if session is None:
         return None
@@ -193,10 +211,10 @@ async def post_roll(
     secret: bool = False,
     request_id: int | None = None,
     opposed: tuple[str, int] | None = None,
-) -> tuple[str, discord.Embed] | None:
+) -> tuple[str, discord.Embed, discord.File | None] | None:
     """Roll, post the result, and handle Inspiration, Momentum, votes, and Consolation.
 
-    A secret roll isn't posted. It returns the text and embed, for the caller to show the SG privately.
+    A secret roll isn't posted. It returns the text, embed, and dice image, for the caller to show the SG privately.
     """
     from .ui import roll_view
 
@@ -267,14 +285,16 @@ async def post_roll(
     if character and character.sheet.image:
         embed.set_thumbnail(url=character.sheet.image)
 
+    file = await roll_file(ctx.game, payload)
     if secret:
         await record(ctx, ctx.game, f"Secret roll: {plain}", character_id=character.id if character else None, embed=embed)
-        return plain, embed
+        return plain, embed, file
 
     view = roll_view(roll_id, vote_id=vote.id if vote else None,
                      can_spend=bool(session and character and not spec.momentum),
                      can_reroll=bool(character), sg=sg_view_needed(payload))
-    message = await ctx.channel.send(plain, embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+    extra = {"file": file} if file else {}
+    message = await ctx.channel.send(plain, embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none(), **extra)
     await store.update_roll(roll_id, message_id=message.id)
     if vote:
         await store.set_vote_message(vote.id, message.channel.id, message.id)
@@ -318,7 +338,8 @@ async def pay_consolation(bot: "RollerBot", game: Game, roll_id: int) -> None:
     await store.update_roll(roll_id, consolation_paid=True)
 
 
-async def refresh_roll_message(bot: "RollerBot", roll_id: int) -> None:
+async def refresh_roll_message(bot: "RollerBot", roll_id: int, redraw: str | None = None) -> None:
+    """Update a posted roll. redraw replaces the dice image: "all", "momentum" (only Momentum dice move), or "none"."""
     from .ui import roll_view
     import json
 
@@ -343,8 +364,14 @@ async def refresh_roll_message(bot: "RollerBot", roll_id: int) -> None:
     channel = bot.get_channel(row["channel_id"])
     if channel is None:
         return
+    extra = {}
+    if redraw:
+        game = await store.get_game(row["game_channel_id"])
+        file = await roll_file(game, payload, redraw) if game else None
+        if file:
+            extra["attachments"] = [file]
     try:
-        await channel.get_partial_message(row["message_id"]).edit(content=plain, embed=embed, view=view)
+        await channel.get_partial_message(row["message_id"]).edit(content=plain, embed=embed, view=view, **extra)
     except discord.HTTPException:
         log.warning("Couldn't update roll message %s", row["message_id"], exc_info=True)
 
@@ -367,7 +394,8 @@ async def settle_vote(bot: "RollerBot", vote_id: int, status: str, note: str = "
         payload = json.loads(row["payload"])
         payload["momentum_status"] = status
         await store.update_roll(vote.roll_id, payload=payload)
-        await refresh_roll_message(bot, vote.roll_id)
+        # A passed vote keeps the same picture. A rejected one grays out the Momentum dice.
+        await refresh_roll_message(bot, vote.roll_id, redraw="none" if status == "rejected" else None)
         await pay_consolation(bot, game, vote.roll_id)
         if payload.get("result", {}).get("spec", {}).get("difficulty_hidden"):
             await record(bot, game, "With the vote settled: " + render.sg_outcome_line(row["actor"], payload),

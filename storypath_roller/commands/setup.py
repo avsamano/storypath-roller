@@ -122,19 +122,22 @@ class SetupCog(commands.Cog):
             await sg_log.send(f"This channel gets a copy of {campaign.mention}'s history.",
                               allowed_mentions=discord.AllowedMentions.none())
 
-    @game.command(name="settings", description="Change how long Momentum votes wait, or the SG log channel (SG)")
+    @game.command(name="settings", description="Change vote timing, dice animation, or the SG log channel (SG)")
     @app_commands.describe(vote_hours="Hours before silent players count as a yes",
+                           dice_animation="Show animated dice on rolls",
                            sg_log="A private channel that gets a copy of everything /log shows",
                            sg_log_off="Stop copying the history to a channel")
     async def game_settings(self, interaction: discord.Interaction, vote_hours: app_commands.Range[int, 1, 168] | None = None,
-                            sg_log: discord.TextChannel | None = None, sg_log_off: bool = False):
+                            dice_animation: bool | None = None, sg_log: discord.TextChannel | None = None,
+                            sg_log_off: bool = False):
         ctx = await context(interaction)
         require_sg(ctx)
-        if vote_hours is None and sg_log is None and not sg_log_off:
+        if vote_hours is None and dice_animation is None and sg_log is None and not sg_log_off:
             hours = ctx.game.vote_hours
             log_text = f"<#{ctx.game.sg_log_channel_id}>" if ctx.game.sg_log_channel_id else "off"
+            anim = "on" if ctx.game.animate else "off"
             await interaction.response.send_message(
-                f"Momentum votes wait {hours} hours. SG log channel: {log_text}.", ephemeral=True)
+                f"Momentum votes wait {hours} hours. Dice animation: {anim}. SG log channel: {log_text}.", ephemeral=True)
             return
         if sg_log and sg_log_off:
             raise UserError("Pick a log channel or turn it off, not both.")
@@ -142,6 +145,9 @@ class SetupCog(commands.Cog):
         if vote_hours is not None:
             await ctx.store.set_vote_hours(ctx.game.channel_id, vote_hours)
             changes.append(f"Momentum votes now wait {vote_hours} hours.")
+        if dice_animation is not None:
+            await ctx.store.set_animate(ctx.game.channel_id, dice_animation)
+            changes.append(f"Dice animation is {'on' if dice_animation else 'off'}.")
         if sg_log:
             await ctx.store.set_sg_log(ctx.game.channel_id, sg_log.id)
             changes.append(f"{sg_log.mention} now gets a copy of the game's history.")

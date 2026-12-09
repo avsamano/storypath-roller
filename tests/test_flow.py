@@ -258,3 +258,32 @@ async def test_history_copies_to_log_channel_only_when_set(world):
     assert len(world.bot.channels[LOG].sent) == count
     assert [r["text"] for r in await world.store.events(GAME)][:2] == ["second", "first"]
     assert [r["text"] for r in await world.store.events(GAME, world.chars[0].id)] == ["second"]
+
+
+async def test_roll_post_has_dice_animation(world):
+    ctx = await world.ctx_for(1)
+    world.set_faces([9, 3])
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana", spec=dice.RollSpec(label="x", pool=2))
+    msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
+    assert msg.kwargs["file"].filename == "roll.gif"
+
+
+async def test_rejected_momentum_redraws_still_image(world):
+    ctx = await world.ctx_for(1)
+    world.set_faces([3, 8])
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana",
+                         spec=dice.RollSpec(label="x", pool=1, momentum=1))
+    msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
+    vote = (await world.store.open_votes())[0]
+    await core.settle_vote(world.bot, vote.id, "rejected")
+    assert msg.kwargs["attachments"][0].filename == "roll.png"
+
+
+async def test_animation_can_be_turned_off(world):
+    await world.store.set_animate(GAME, False)
+    world.game.animate = False
+    ctx = await world.ctx_for(1)
+    world.set_faces([9])
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana", spec=dice.RollSpec(label="x", pool=1))
+    msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
+    assert "file" not in msg.kwargs

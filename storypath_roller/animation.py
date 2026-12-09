@@ -1,0 +1,272 @@
+"""Animated dice for roll posts.
+
+The dice are already rolled. This only draws them: flat d10s that tumble and land on their real faces.
+Successes glow, 1s turn red, a die that explodes bursts and its bonus die drops in beside it, and
+Momentum dice are amber.
+"""
+from __future__ import annotations
+
+import io
+import math
+import random
+from dataclasses import dataclass
+from importlib import resources as pkg
+
+from PIL import Image, ImageDraw, ImageFont
+
+SS = 2  # draw at double size, then shrink, for smooth edges
+DIE = 76  # die height in pixels
+GAP = 16
+PAD = 20
+CAPTION = 30
+PER_ROW = 10
+SPARE = 2  # empty slots every single-row image gets, so room alone doesn't give away an explosion
+FRAME_MS = 70
+REST_MS = 600_000  # Discord loops GIFs, so the last frame stays up for minutes
+
+BG = (16, 24, 44)
+GRID = (24, 36, 62)
+TEAL = (22, 128, 140)
+TEAL_DARK = (12, 84, 96)
+TEAL_GLOW = (90, 225, 235)
+AMBER_FACE = (176, 112, 24)
+AMBER_DARK = (118, 72, 14)
+AMBER_GLOW = (255, 200, 90)
+DIM = (52, 66, 92)
+DIM_DARK = (36, 46, 68)
+RED = (226, 72, 72)
+WHITE = (240, 246, 250)
+MUTED = (150, 164, 186)
+BURST = (255, 170, 40)
+BURST_CORE = (255, 226, 120)
+
+OUTLINE = [(0, -1), (0.92, -0.18), (0.78, 0.38), (0, 0.98), (-0.78, 0.38), (-0.92, -0.18)]
+FACE = [(0, -1), (0.56, 0.02), (0, 0.62), (-0.56, 0.02)]
+
+_fonts: dict[int, ImageFont.FreeTypeFont] = {}
+
+
+def _font(size: int) -> ImageFont.FreeTypeFont:
+    if size not in _fonts:
+        path = pkg.files("storypath_roller").joinpath("data/fonts/DejaVuSans-Bold.ttf")
+        with pkg.as_file(path) as p:
+            _fonts[size] = ImageFont.truetype(str(p), size)
+    return _fonts[size]
+
+
+@dataclass
+class _Die:
+    value: int
+    momentum: bool
+    bonus: bool  # came from an explosion
+    explodes: bool  # this die triggered a bonus die
+    start: int
+    settle: int
+    spin: float
+
+
+def _ease(p: float) -> float:
+    return 1 - (1 - p) ** 3
+
+
+def _mix(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def _shape(points, cx, cy, r, angle):
+    ca, sa = math.cos(angle), math.sin(angle)
+    return [(cx + (x * ca - y * sa) * r, cy + (x * sa + y * ca) * r) for x, y in points]
+
+
+def _burst(d, cx, cy, r, points=10, inner=0.5, angle=0.0, fade=1.0):
+    pts = []
+    for k in range(points * 2):
+        rad = r if k % 2 == 0 else r * inner
+        a = angle + k * math.pi / points
+        pts.append((cx + math.cos(a) * rad, cy + math.sin(a) * rad))
+    d.polygon(pts, fill=_mix(BG, BURST, fade))
+    d.polygon([(cx + (x - cx) * 0.55, cy + (y - cy) * 0.55) for x, y in pts], fill=_mix(BG, BURST_CORE, fade))
+
+
+def _draw_die(d, cx, cy, r, value, *, momentum, state, angle=0.0, glow=0.0):
+    if state == "rolling" or state == "success":
+        body, face, text = (AMBER_DARK, AMBER_FACE, WHITE) if momentum else (TEAL_DARK, TEAL, WHITE)
+    elif state == "one":
+        body, face, text = DIM_DARK, DIM, RED
+    else:
+        body, face, text = DIM_DARK, DIM, MUTED
+    glow_color = AMBER_GLOW if momentum else TEAL_GLOW
+    if glow:
+        d.polygon(_shape(OUTLINE, cx, cy, r * (1.0 + 0.16 * glow), angle), fill=_mix(BG, glow_color, 0.45 * glow))
+    outline = _shape(OUTLINE, cx, cy, r, angle)
+    front = _shape(FACE, cx, cy, r, angle)
+    d.polygon(outline, fill=body)
+    d.polygon(front, fill=face)
+    if state == "one":
+        edge = RED
+    elif state == "success":
+        edge = glow_color
+    elif state == "rolling":
+        edge = AMBER_GLOW if momentum else WHITE
+    else:
+        edge = AMBER_FACE if momentum and state == "fail" else MUTED  # "rejected" Momentum dice go fully gray
+    w = 2 * SS
+    d.line(outline + [outline[0]], fill=edge, width=w, joint="curve")
+    for a, b in ((front[1], outline[1]), (front[3], outline[5]), (front[2], outline[3])):
+        d.line([a, b], fill=edge, width=w)
+    d.line(front + [front[0]], fill=edge, width=w, joint="curve")
+    d.text((cx, cy - r * 0.12), str(value), font=_font(int(r * 0.68)), fill=text, anchor="mm")
+
+
+def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: random.Random) -> list[_Die]:
+    dice: list[_Die] = []
+    stagger = 2 if len(base) <= 8 else max(1, 16 // len(base))
+
+    def add(chains, first_settle, is_momentum, still):
+        last = first_settle
+        for ci, chain in enumerate(chains):
+            settle = first_settle + ci * stagger
+            for k, value in enumerate(chain):
+                if k:
+                    settle = settle + 8
+                s = 0 if still else settle
+                dice.append(_Die(value, is_momentum, k > 0, k < len(chain) - 1,
+                                 start=(s - 8 if k else 0) if not still else -100,
+                                 settle=s if not still else -100,
+                                 spin=rng.choice((-1, 1)) * rng.uniform(2.5, 4.0)))
+                last = max(last, s)
+        return last
+
+    end = add(base, 8, False, still=animate != "all")
+    m_first = (end + 4) if animate == "all" else 8
+    add(momentum, m_first, True, still=animate == "none")
+    return dice
+
+
+def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, target: int = 8,
+           momentum_state: str | None = None, animate: str = "all", seed: int | None = None) -> tuple[bytes, str]:
+    """Draw a roll. Returns (file bytes, file name).
+
+    base and momentum are dice chains as rolled, where every die after the first in a chain is a bonus die
+    from an explosion. animate is "all", "momentum" (only Momentum dice tumble), or "none" (a still image).
+    momentum_state is None, "pending", "passed", or "rejected". Rejected Momentum dice are drawn gray, and the
+    caption doesn't change between pending and passed, so a vote passing never needs a new image.
+    """
+    momentum = momentum or []
+    rng = random.Random(seed)
+    dice = _plan(base, momentum, animate, rng)
+    rejected = momentum_state == "rejected"
+    n_final = len(dice)
+    starting = len(base) + len(momentum)
+    single_row = max(n_final, starting) <= PER_ROW
+    slots = max(n_final, min(starting + SPARE, PER_ROW)) if single_row else PER_ROW
+    rows = 1 if single_row else math.ceil(n_final / PER_ROW)
+    step = DIE + GAP
+    w = PAD * 2 + slots * DIE + (slots - 1) * GAP
+    h = PAD * 2 + rows * DIE + (rows - 1) * GAP + CAPTION
+    last = max([d.settle for d in dice] + [0])
+    total = 0 if animate == "none" else last + 7
+    r = DIE * 0.5 * SS
+    caption_font = _font(14 * SS)
+
+    def counted(f):
+        base_hits = sum(1 for d in dice if not d.momentum and f >= d.settle and d.value >= target)
+        mom_hits = sum(1 for d in dice if d.momentum and f >= d.settle and d.value >= target)
+        return base_hits, mom_hits
+
+    frames = []
+    for f in range(total + 1):
+        img = Image.new("RGB", (w * SS, h * SS), BG)
+        d = ImageDraw.Draw(img)
+        for gx in range(0, w * SS, 22 * SS):
+            d.line([(gx, 0), (gx, h * SS)], fill=GRID, width=1)
+        for gy in range(0, h * SS, 22 * SS):
+            d.line([(0, gy), (w * SS, gy)], fill=GRID, width=1)
+
+        # Where each die sits. Bonus dice push the dice after them over as they arrive.
+        present = [1.0 if not die.bonus else min(1.0, max(0.0, (f - die.start) / 4)) for die in dice]
+        if f >= total:
+            present = [1.0] * len(dice)
+        positions = []
+        acc = 0.0
+        visible = sum(present)
+        if single_row:
+            row_w = visible * DIE + max(0.0, visible - 1) * GAP
+            left = (w - row_w) / 2
+            for i in range(len(dice)):
+                positions.append((left + acc + DIE / 2 * present[i], PAD + DIE / 2))
+                acc += present[i] * step
+        else:
+            for i in range(len(dice)):
+                row = int(acc // PER_ROW)
+                col = acc - row * PER_ROW
+                positions.append((PAD + DIE / 2 + col * step, PAD + DIE / 2 + row * step))
+                acc += present[i]
+
+        for i, die in enumerate(dice):
+            if f < die.start and f < total:
+                continue
+            cx, cy = positions[i][0] * SS, positions[i][1] * SS
+            if die.bonus and f < total:
+                cy -= (1 - _ease(min(1.0, max(0.0, (f - die.start) / 6)))) * DIE * 1.2 * SS
+            if f < die.settle and f < total:
+                p = (f - die.start) / max(1, die.settle - die.start)
+                angle = die.spin * (1 - _ease(p)) * math.pi
+                wobble = 1.0 + 0.06 * math.sin(p * math.pi * 5)
+                bounce = -abs(math.sin(p * math.pi * 3)) * (1 - p) * DIE * 0.4 * SS
+                _draw_die(d, cx, cy + bounce, r * wobble, rng.randint(1, 10), momentum=die.momentum, state="rolling",
+                          angle=angle)
+                continue
+            if die.momentum and rejected:
+                state = "rejected"
+            elif die.value >= target:
+                state = "success"
+            elif die.value == 1:
+                state = "one"
+            else:
+                state = "fail"
+            since = f - die.settle
+            pop = 1.0 + 0.12 * max(0.0, 1 - since / 3)
+            glow = (1.0 if since > 2 else since / 2) if state == "success" else 0.0
+            if die.explodes and 0 <= since <= 6:
+                b = min(1.0, since / 3)
+                fade = 1.0 if since < 4 else max(0.0, 1 - (since - 4) / 3)
+                if fade:
+                    _burst(d, cx, cy, r * (1.0 + 0.9 * b), points=12, inner=0.55, angle=since * 0.15, fade=fade)
+                pop = 1.0 + 0.18 * math.sin(min(since, 6) / 6 * math.pi)
+            _draw_die(d, cx, cy, r * pop, die.value, momentum=die.momentum, state=state, glow=glow)
+        for i, die in enumerate(dice):
+            if die.bonus and (f >= die.settle or f >= total):
+                _burst(d, positions[i][0] * SS - r * 0.78, positions[i][1] * SS - r * 0.78, 13 * SS, points=8)
+
+        b_hits, m_hits = counted(f if f < total else 10**6)
+        if f < min(dd.settle for dd in dice) and f < total:
+            caption, color = "rolling…", MUTED
+        else:
+            caption = f"{b_hits} success{'es' if b_hits != 1 else ''}"
+            if momentum and not rejected:
+                caption += f" + {m_hits} from Momentum"
+            elif momentum and rejected:
+                caption += ". Momentum rejected"
+            color = WHITE if f >= total else MUTED
+        d.text((w * SS / 2, (h - CAPTION / 2 - 4) * SS), caption, font=caption_font, fill=color, anchor="mm")
+        frames.append(img.reduce(SS))
+
+    if animate == "none":
+        out = io.BytesIO()
+        frames[-1].save(out, format="PNG", optimize=True)
+        return out.getvalue(), "roll.png"
+
+    # One palette for every frame, built from a few representative ones, so colors don't flicker.
+    picks = sorted({0, len(frames) // 3, len(frames) // 2, (2 * len(frames)) // 3, len(frames) - 1})
+    sample = Image.new("RGB", (frames[0].width, frames[0].height * len(picks)))
+    for k, idx in enumerate(picks):
+        sample.paste(frames[idx], (0, frames[0].height * k))
+    palette = sample.quantize(colors=200, method=Image.Quantize.MEDIANCUT)
+    paletted = [fr.quantize(palette=palette, dither=Image.Dither.NONE) for fr in frames]
+    durations = [FRAME_MS] * len(paletted)
+    durations[-1] = REST_MS
+    out = io.BytesIO()
+    paletted[0].save(out, format="GIF", save_all=True, append_images=paletted[1:], duration=durations, loop=0,
+                     optimize=True, disposal=1)
+    return out.getvalue(), "roll.gif"

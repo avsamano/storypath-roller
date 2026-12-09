@@ -39,15 +39,27 @@ If you'd rather also have the history copied to a private channel as it happens,
 
 ## Roll Requests
 
-`/request` asks a character to roll. You set the pool, Difficulty, Complication, and a note, and the bot posts it with a Roll button only that player can press. Pressing it opens their panel already filled in, so they can add bonuses before rolling. They can't change the Difficulty or Complication you set.
+`/request` on its own opens a panel for building a roll request:
+
+1. Pick who rolls. Every active character starts picked, and NPCs are in the list too.
+2. Pick an Attribute and a Skill. The Skill list also has Origin, Role, and Society Path, and each character rolls their own Path of that type.
+3. Set Difficulty and Complication with the − and + buttons, and turn on Hidden if players shouldn't see the Difficulty.
+4. Press Opposed for an NPC rolling against them, and Note for what's at stake.
+5. Check the preview, which shows each character's pool and dice, and press Send.
+
+The bot posts the request with a Roll button for each character, and only that character's player can press it. Pressing it opens their panel already filled in, so they can add bonuses before rolling. They can't change the Difficulty or Complication you set.
+
+The typed options still work as a shortcut, like `/request character: Rafa pool: Manipulation + Persuasion difficulty: 2`.
 
 - **Hidden Difficulty.** Turn on `hidden`. The public result shows only the successes, and the roll's SG button shows you the full outcome.
-- **Several characters.** Fill in `character2` and `character3`, and each gets their own button.
-- **Opposed rolls.** Fill in `opposed_by` with the NPC's name and `opposed_pool` with their dice. The bot rolls the NPC's side when the player rolls, and the NPC's successes become the Difficulty, with a minimum of 1. The roll's SG button shows you the NPC's dice and the full comparison.
+- **Several characters.** Pick more than one in the panel. Typed, fill in `character2` and `character3`.
+- **Opposed rolls.** In the panel, Opposed lets you pick an NPC from the roster along with their Attribute and Skill, or enter a one-off name and pool. Typed, fill in `opposed_by` and `opposed_pool`. The bot rolls the NPC's side when the player rolls, and the NPC's successes become the Difficulty, with a minimum of 1. The roll's SG button shows you the NPC's dice and the full comparison.
 
 ## Secret Rolls and NPCs
 
-`/roll` with `secret` turned on shows the result only to you, and nothing is posted. `/log` keeps it if you need it later. NPCs can have full sheets, imported the same way as player characters, and you can roll as any of them. To load a sheet for a player, add the `owner` option so the character is theirs. For a one-off NPC, a plain pool and a name are enough, as in `/roll pool: 6 name: Bouncer`.
+`/roll` on its own gives you a picker. Choose any character, including NPCs, to open their roll panel, or press One-off NPC and fill in a name and dice pool. Turn on Secret first and only you see the result, with nothing posted. The roll panel also has a Secret button when you open it. `/log` keeps secret rolls if you need them later.
+
+NPCs can have full sheets, imported the same way as player characters. To load a sheet for a player, add the `owner` option so the character is theirs. Typed shortcuts work too, like `/roll pool: 6 name: Bouncer secret: True`.
 
 ## Momentum and Inspiration Controls
 
@@ -59,14 +71,14 @@ If you'd rather also have the history copied to a private channel as it happens,
 
 ## Initiative
 
-`/initiative all` rolls for every character in the session, plus any NPCs you list in `npcs`, like `Thug 5, Boss 7`. It posts everyone in tick order. The group fills the slots and passes Focus by the book's rules.
+`/initiative all` rolls for every character in the session. On its own it opens a panel where you pick NPCs from the roster and add one-off NPCs with their pools, then press Roll initiative. Typing `npcs`, like `Thug 5, Boss 7`, skips the panel. It posts everyone in tick order. The group fills the slots and passes Focus by the book's rules.
 
 ## Storyguide Commands
 
 | Command | What it does |
 | --- | --- |
 | `/game setup` | Starts the game in a campaign channel |
-| `/game settings` | Changes how long Momentum votes wait, and sets an optional SG log channel |
+| `/game settings` | Changes how long Momentum votes wait, turns the dice animation on or off, and sets an optional SG log channel |
 | `/log` | Shows you the game's recent history, including hidden results |
 | `/session start` | Starts a canon session in a thread |
 | `/session practice` | Starts a practice session whose changes stay in the thread |

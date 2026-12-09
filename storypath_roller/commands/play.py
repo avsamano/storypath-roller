@@ -8,11 +8,11 @@ from discord.ext import commands
 from .. import dice, momentum as M
 from ..core import (
     UserError, add_momentum, context, injury_penalty, pick_character, post_roll, require_session, require_sg,
-    record, settle_vote, update_pin, voters_for,
+    record, update_pin,
 )
 from ..sheet import SheetError, parse_pool
 from ..sheet import INJURY_PENALTY
-from ..ui import PanelState, SGNoteButton, UndoLogButton, VoteButton, open_panel
+from ..ui import PanelState, SGNoteButton, UndoLogButton, open_panel
 from .common import AGAIN_CHOICES, FACET_CHOICES, LEVEL_CHOICES, character_autocomplete, gift_autocomplete, trick_autocomplete
 
 
@@ -57,16 +57,19 @@ class PlayCog(commands.Cog):
             await interaction.response.send_message("Rolling.", ephemeral=True)
             shown = await post_roll(ctx, character=None, actor=name, spec=spec, secret=secret)
             if shown:
-                await interaction.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1])
+                await interaction.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1],
+                                                         attachments=[shown[2]] if shown[2] else [])
             return
 
+        if not pool and not character and ctx.sg:
+            from ..panels import open_sg_roll_picker
+            await open_sg_roll_picker(interaction, ctx)
+            return
         char = await pick_character(ctx, character)
         if not pool:
-            if secret:
-                raise UserError("Secret rolls need a typed pool.")
             state = PanelState(char_id=char.id, enh=enh, difficulty=diff, complication=comp, note=note or "",
                                again=again.value if again else 10, facet=facet.value if facet else None,
-                               injury=injured)
+                               injury=injured, secret=secret)
             await open_panel(interaction, ctx, char, state)
             return
 
@@ -96,7 +99,8 @@ class PlayCog(commands.Cog):
             await interaction.edit_original_response(content=str(exc))
             return
         if shown:
-            await interaction.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1])
+            await interaction.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1],
+                                                     attachments=[shown[2]] if shown[2] else [])
 
     # /initiative
 
@@ -121,28 +125,41 @@ class PlayCog(commands.Cog):
         return f"🎲 {name} initiative: **{ticks}** ({detail})"
 
     @initiative.command(name="all", description="Roll initiative for everyone in this session, plus NPCs (SG)")
-    @app_commands.describe(npcs="Optional NPCs and their pools, like Thug 5, Boss 7")
+    @app_commands.describe(npcs="Leave blank to pick NPCs from a panel. Or type them with pools, like Thug 5, Boss 7")
     async def initiative_all(self, interaction: discord.Interaction, npcs: str | None = None):
         ctx = await context(interaction)
         require_sg(ctx)
         session = require_session(ctx)
-        entries = []
-        for c in await ctx.store.cast(session):
-            if c.status in ("active", "npc"):
-                ticks, pool, detail = self._initiative(c.sheet)
-                entries.append((ticks, pool, c.sheet.roll_name, detail))
-        for part in (npcs or "").split(","):
+        cast = [c for c in await ctx.store.cast(session) if c.status in ("active", "npc")]
+        if not npcs:
+            from ..panels import InitiativePanel
+            roster_npcs = [c for c in await ctx.store.characters(ctx.game.channel_id, ["npc"]) if c.id not in session.cast_ids]
+            panel = InitiativePanel(ctx, cast, roster_npcs, self._initiative_text)
+            await interaction.response.send_message(embed=panel.embed(), view=panel, ephemeral=True)
+            return
+        one_offs = []
+        for part in npcs.split(","):
             part = part.strip()
             if not part:
                 continue
             bits = part.rsplit(" ", 1)
             if len(bits) != 2 or not bits[1].isdigit():
                 raise UserError(f"Write NPCs as a name then a pool, like Thug 5. {part!r} didn't work.")
-            chains = dice.roll_pool(int(bits[1]))
-            entries.append((dice.count_successes(chains), int(bits[1]), bits[0], dice.format_chains(chains)))
+            one_offs.append((bits[0], int(bits[1])))
+        await interaction.response.send_message(self._initiative_text(cast, [], one_offs),
+                                                allowed_mentions=discord.AllowedMentions.none())
+
+    def _initiative_text(self, cast, npcs, one_offs) -> str:
+        entries = []
+        for c in list(cast) + list(npcs):
+            ticks, pool, detail = self._initiative(c.sheet)
+            entries.append((ticks, pool, c.sheet.roll_name, detail))
+        for name, size in one_offs:
+            chains = dice.roll_pool(size)
+            entries.append((dice.count_successes(chains), size, name, dice.format_chains(chains)))
         entries.sort(key=lambda e: (e[0], e[1]), reverse=True)  # ties go to the bigger pool (p. 101)
         lines = [f"{i + 1}. **{name}** {ticks} ({detail})" for i, (ticks, pool, name, detail) in enumerate(entries)]
-        await interaction.response.send_message("**Initiative**\n" + "\n".join(lines), allowed_mentions=discord.AllowedMentions.none())
+        return "**Initiative**\n" + "\n".join(lines)
 
     # /momentum
 
@@ -155,12 +172,22 @@ class PlayCog(commands.Cog):
             f"Momentum {session.momentum} of {M.cap(players)}. One spend can use up to {M.max_spend(session.momentum)}.", ephemeral=True)
 
     @momentum.command(name="spend", description="Spend Momentum on a Skill Trick or anything else. Starts a vote.")
-    @app_commands.describe(amount="How much", reason="What it's for", skill_trick="Use a Skill Trick from your sheet")
+    @app_commands.describe(amount="How much. Leave everything blank for the panel", reason="What it's for",
+                           skill_trick="Use a Skill Trick from your sheet")
     @app_commands.autocomplete(skill_trick=trick_autocomplete)
     async def momentum_spend(self, interaction: discord.Interaction, reason: str | None = None,
                              amount: app_commands.Range[int, 1, 30] | None = None, skill_trick: str | None = None):
         ctx = await context(interaction)
         session = require_session(ctx)
+        from ..panels import SpendPanel, start_spend_vote
+
+        if not reason and not amount and not skill_trick:
+            mine = [c for c in await ctx.store.owned(ctx.game.channel_id, ctx.user.id) if c.status == "active"]
+            panel = SpendPanel(ctx, mine[0] if len(mine) == 1 else None)
+            if panel.limit() < 1:
+                raise UserError(f"The pool has {session.momentum} Momentum, which is too little to spend.")
+            await interaction.response.send_message(embed=panel.embed(), view=panel, ephemeral=True)
+            return
         if skill_trick:
             char = await pick_character(ctx, None)
             trick = char.sheet.skill_trick(skill_trick)
@@ -169,25 +196,12 @@ class PlayCog(commands.Cog):
             amount = amount or trick.cost
             reason = reason or f"{char.sheet.roll_name}'s Skill Trick {trick.name}"
         if not amount or not reason:
-            raise UserError("Give an amount and a reason, or pick a Skill Trick.")
-        limit = M.max_spend(session.momentum)
-        if amount > limit:
-            raise UserError(f"The pool has {session.momentum}, so one spend can be at most {limit}.")
-        await ctx.store.change_momentum(session, -amount, f"{reason} (pending vote)", ctx.user.id)
-        voters = await voters_for(ctx.store, session, ctx.user.id)
-        vote = await ctx.store.create_vote(session=session, roll_id=None, requester_id=ctx.user.id, character_id=None,
-                                           amount=amount, reason=reason, voters=voters, hours=ctx.game.vote_hours)
-        view = discord.ui.View(timeout=None)
-        view.add_item(VoteButton(vote.id, "y"))
-        view.add_item(VoteButton(vote.id, "n"))
-        mentions = " ".join(f"<@{v}>" for v in voters)
-        await interaction.response.send_message(
-            f"{ctx.user.mention} wants to spend {amount} Momentum: {reason}. {mentions}".strip(), view=view)
-        msg = await interaction.original_response()
-        await ctx.store.set_vote_message(vote.id, msg.channel.id, msg.id)
-        await update_pin(self.bot, session)
-        if not voters:
-            await settle_vote(self.bot, vote.id, "passed", note="no other players to ask")
+            raise UserError("Give an amount and a reason, or pick a Skill Trick. Or leave everything blank for the panel.")
+
+        async def send(text, view):
+            await interaction.response.send_message(text, view=view)
+            return await interaction.original_response()
+        await start_spend_vote(ctx, amount, reason, send)
 
     @momentum.command(name="add", description="Add or remove Momentum, with a reason (SG)")
     async def momentum_add(self, interaction: discord.Interaction, amount: app_commands.Range[int, -30, 30], reason: str):

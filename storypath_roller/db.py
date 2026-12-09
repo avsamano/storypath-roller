@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS games (
     guild_id INTEGER NOT NULL,
     sg_log_channel_id INTEGER,
     vote_hours INTEGER NOT NULL DEFAULT 24,
+    animate INTEGER NOT NULL DEFAULT 1,
     created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS characters (
@@ -147,6 +148,7 @@ class Game:
     guild_id: int
     sg_log_channel_id: int | None
     vote_hours: int
+    animate: bool = True
 
 
 @dataclass
@@ -234,7 +236,17 @@ class Store:
         self.db.row_factory = aiosqlite.Row
         await self.db.execute("PRAGMA journal_mode=WAL")
         await self.db.executescript(SCHEMA)
+        await self._migrate()
         await self.db.commit()
+
+    async def _migrate(self) -> None:
+        """Add columns that newer versions need to a database made by an older one."""
+        added = {"games": [("animate", "INTEGER NOT NULL DEFAULT 1")]}
+        for table, columns in added.items():
+            have = {row["name"] for row in await self._all(f"PRAGMA table_info({table})")}
+            for name, decl in columns:
+                if name not in have:
+                    await self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
     async def close(self) -> None:
         if self.db:
@@ -257,7 +269,8 @@ class Store:
 
     async def get_game(self, channel_id: int) -> Game | None:
         row = await self._one("SELECT * FROM games WHERE channel_id=?", (channel_id,))
-        return Game(row["channel_id"], row["guild_id"], row["sg_log_channel_id"], row["vote_hours"]) if row else None
+        return Game(row["channel_id"], row["guild_id"], row["sg_log_channel_id"], row["vote_hours"],
+                    bool(row["animate"])) if row else None
 
     async def setup_game(self, channel_id: int, guild_id: int, sg_log_channel_id: int | None) -> Game:
         await self._run(
@@ -269,6 +282,9 @@ class Store:
 
     async def set_vote_hours(self, channel_id: int, hours: int) -> None:
         await self._run("UPDATE games SET vote_hours=? WHERE channel_id=?", (hours, channel_id))
+
+    async def set_animate(self, channel_id: int, on: bool) -> None:
+        await self._run("UPDATE games SET animate=? WHERE channel_id=?", (int(on), channel_id))
 
     async def set_sg_log(self, channel_id: int, sg_log_channel_id: int | None) -> None:
         await self._run("UPDATE games SET sg_log_channel_id=? WHERE channel_id=?", (sg_log_channel_id, channel_id))

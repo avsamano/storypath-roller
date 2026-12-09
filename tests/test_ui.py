@@ -11,10 +11,15 @@ from storypath_roller.ui import PanelState, RollPanel, roll_view
 EXAMPLE = (Path(__file__).parent.parent / "examples" / "mara.yaml").read_text()
 
 
-def make_panel(injuries=(), session=None, page="main", **state):
+def make_char(cid=1, name="Mara Okafor", status="active", owner=5):
+    text = EXAMPLE.replace("Mara Okafor", name).replace("short_name: Mara", f"short_name: {name.split()[0]}")
+    return Character(cid, 100, owner, name, status, text, 3, [], False, None)
+
+
+def make_panel(injuries=(), session=None, page="main", sg=False, **state):
     char = Character(1, 100, 5, "Mara Okafor", "active", EXAMPLE, 3, list(injuries), False, None)
     res = Resources(1, 3, list(injuries), False)
-    ctx = SimpleNamespace(session=session, user=SimpleNamespace(id=5))
+    ctx = SimpleNamespace(session=session, user=SimpleNamespace(id=5), sg=sg)
     return RollPanel(ctx, char, res, PanelState(char_id=1, page=page, **state))
 
 
@@ -25,16 +30,72 @@ def rows(view):
     return out
 
 
-@pytest.mark.parametrize("page", ["main", "more"])
-@pytest.mark.parametrize("injuries", [(), ("injured",)])
-async def test_panel_fits_discord_limits(page, injuries):
-    session = SimpleNamespace(momentum=6)
-    panel = make_panel(injuries, session, page)
-    layout = rows(panel)
+def fits(view):
+    layout = rows(view)
     assert max(layout) <= 4
     for items in layout.values():
         width = sum(5 if hasattr(i, "options") else 1 for i in items)
         assert width <= 5
+    for item in view.children:
+        if hasattr(item, "options"):
+            assert 0 < len(item.options) <= 25
+
+
+@pytest.mark.parametrize("sg", [False, True])
+@pytest.mark.parametrize("page", ["main", "more"])
+@pytest.mark.parametrize("injuries", [(), ("injured",)])
+async def test_panel_fits_discord_limits(page, injuries, sg):
+    session = SimpleNamespace(momentum=6)
+    fits(make_panel(injuries, session, page, sg=sg))
+
+
+async def test_secret_toggle_is_sg_only():
+    labels = lambda p: [getattr(i, "label", "") for i in p.children]
+    assert not any("Secret" in (x or "") for x in labels(make_panel(sg=False)))
+    assert any("Secret" in (x or "") for x in labels(make_panel(sg=True)))
+
+
+def sg_ctx(momentum=6):
+    return SimpleNamespace(session=SimpleNamespace(momentum=momentum), user=SimpleNamespace(id=9), sg=True)
+
+
+async def test_request_panel_layout_and_pools():
+    from storypath_roller import panels
+
+    roster = [make_char(1, "Ana One"), make_char(2, "Bea Two"), make_char(3, "Guard Boss", "npc", None)]
+    panel = panels.RequestPanel(sg_ctx(), roster)
+    fits(panel)
+    assert panel.state.char_ids == [1, 2]
+    panel.state.attribute, panel.state.skill = "manipulation", "persuasion"
+    assert [p for _, p in panel.entries()] == ["Manipulation + Persuasion"] * 2
+    panel.state.skill = "pathtype:role"
+    assert [p for _, p in panel.entries()] == ["Manipulation + The Fixer"] * 2
+    assert "dice" in panel.embed().description
+    panel.state.page = "opposed"
+    panel.state.npc_id, panel.state.npc_attribute, panel.state.npc_skill = 3, "cunning", "enigmas"
+    panel.rebuild()
+    fits(panel)
+    assert panel.npc_pool()[0] == "Guard"
+
+
+async def test_request_path_type_missing():
+    from storypath_roller import panels
+    from storypath_roller.core import UserError
+
+    char = make_char()
+    with pytest.raises(UserError):
+        panels.pool_text(char, "cunning", "pathtype:society_none")
+
+
+async def test_other_panels_fit():
+    from storypath_roller import panels
+
+    roster = [make_char(i, f"Npc{i} Person", "npc", None) for i in range(1, 30)]
+    fits(panels.SGRollPicker(sg_ctx(), roster))
+    fits(panels.InitiativePanel(sg_ctx(), [make_char()], roster, lambda *a: ""))
+    spend = panels.SpendPanel(sg_ctx(), make_char())
+    fits(spend)
+    assert spend.limit() == 3
 
 
 async def test_panel_builds_spec_from_quick_roll():

@@ -111,3 +111,19 @@ async def test_session_can_join_a_thread_in_play(store):
     assert session.momentum == 5 and session.start_momentum == 2
     fresh = await store.get_character(a.id)
     assert (await store.resources(fresh, session)).inspiration == 1
+
+
+async def test_old_database_gets_new_columns(tmp_path):
+    import aiosqlite
+
+    path = str(tmp_path / "old.db")
+    async with aiosqlite.connect(path) as db:
+        await db.execute("CREATE TABLE games (channel_id INTEGER PRIMARY KEY, guild_id INTEGER NOT NULL, "
+                         "sg_log_channel_id INTEGER, vote_hours INTEGER NOT NULL DEFAULT 24, created_at REAL NOT NULL)")
+        await db.execute("INSERT INTO games VALUES (1, 2, 3, 24, 0)")
+        await db.commit()
+    store = Store(path)
+    await store.open()
+    game = await store.get_game(1)
+    assert game.animate is True and game.sg_log_channel_id == 3
+    await store.close()

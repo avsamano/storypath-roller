@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "storypath-roller"
-version = "0.1.2"
+version = "0.2.0"
 description = "Discord dice bot for Trinity Continuum play-by-post games"
 readme = "README.md"
 license = { text = "MIT" }
@@ -13,6 +13,7 @@ dependencies = [
     "discord.py>=2.4,<3",
     "aiosqlite>=0.20",
     "PyYAML>=6.0",
+    "Pillow>=10.1",
 ]
 
 [project.optional-dependencies]
@@ -25,7 +26,7 @@ storypath-roller = "storypath_roller.__main__:main"
 packages = ["storypath_roller", "storypath_roller.commands"]
 
 [tool.setuptools.package-data]
-storypath_roller = ["data/*.yaml"]
+storypath_roller = ["data/*.yaml", "data/fonts/*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

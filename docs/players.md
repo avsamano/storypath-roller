@@ -30,6 +30,8 @@ Result: 2 + 1 Enhancement = 3 vs Difficulty 2. Competent success, 1 extra to spe
 Momentum 4/12
 ```
 
+Above the result, an animation shows the dice tumbling and landing. Successes glow, 1s turn red, and a 10 bursts and adds its bonus die. Momentum dice are amber. The SG can turn the animation off for the game.
+
 A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted roll. Each result also posts as one plain line of text, so session-recap bots that import the thread pick it up. In a practice session, both are labeled practice.
 
 ## Spending Momentum
@@ -41,7 +43,7 @@ The book says the table agrees before anyone spends Momentum. In play-by-post th
 3. The Momentum you spent is set aside so nobody else can spend it while the vote runs.
 4. If the vote passes, the Momentum dice count. If it's rejected, they drop out and the Momentum goes back in the pool.
 
-If you didn't spend Momentum before rolling, the result has a Spend Momentum button that adds the extra dice the same way. `/momentum spend` covers Skill Tricks and anything else that costs Momentum. Pick a Skill Trick from your sheet with its `skill_trick` option, and the bot fills in the cost.
+If you didn't spend Momentum before rolling, the result has a Spend Momentum button that adds the extra dice the same way. `/momentum spend` covers Skill Tricks and anything else that costs Momentum. On its own it opens a panel: pick a Skill Trick from your sheet and the bot fills in the cost, or set an amount and type a reason, then press Start vote. The typed options `amount`, `reason`, and `skill_trick` do the same without the panel.
 
 Each player in the session and the SG get Approve and Reject buttons, and the player spending counts as a yes. Any Reject stops the spend. An SG's approval or veto settles the vote right away. Anyone who hasn't voted after 24 hours counts as a yes, and the bot reminds them halfway through. Away players don't get a vote.
 
