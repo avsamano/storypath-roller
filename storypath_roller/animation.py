@@ -258,6 +258,7 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
 
 
 LABEL_W = 230  # the name column in an initiative picture
+GROUP_GAP = 22  # extra space between one person's rows and the next, with a faint line in it
 
 
 def render_initiative(entries: list[tuple[str, list[list[int]], int]], seed: int | None = None) -> tuple[bytes, str]:
@@ -307,6 +308,8 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         slots = max(n_final, min(starting + SPARE, PER_ROW)) if single_row else PER_ROW
         w = PAD * 2 + slots * DIE + (slots - 1) * GAP
     h = PAD * 2 + rows * DIE + (rows - 1) * GAP + CAPTION
+    if initiative:
+        h += (len(labels) - 1) * GROUP_GAP
     last = max([d.settle for d in dice] + [0])
     total = 0 if animate == "none" else last + 7
     # Initiative rows glide into tick order once every die has landed. Ties go to the bigger pool (p. 101).
@@ -369,17 +372,24 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         positions = [(0.0, 0.0)] * len(dice)
         row_of = [0] * len(dice)
         sorted_now = sort_at is not None and f >= sort_at
+        shown = {row: (remap.get(row, row) if sorted_now else row) for row in rows_of}
+        # Each person's rows sit a little apart from the next person's.
+        rank, prev = {}, None
+        for row in sorted(rows_of, key=lambda r: shown[r]):
+            group = dice[rows_of[row][0]].group
+            rank[row] = (rank[prev] + (group != dice[rows_of[prev][0]].group)) if prev is not None else 0
+            prev = row
         for row, members in rows_of.items():
             visible = sum(present[i] for i in members)
             if initiative:
                 left = PAD + LABEL_W  # rows line up after the names
             else:
                 left = (w - (visible * DIE + max(0.0, visible - 1) * GAP)) / 2
-            shown_row = remap.get(row, row) if sorted_now else row
+            y = PAD + DIE / 2 + shown[row] * step + (rank[row] * GROUP_GAP if initiative else 0)
             x = 0.0
             for i in members:
-                positions[i] = (left + x + DIE / 2 * present[i], PAD + DIE / 2 + shown_row * step)
-                row_of[i] = shown_row
+                positions[i] = (left + x + DIE / 2 * present[i], y)
+                row_of[i] = shown[row]
                 x += present[i] * step
         # A die that changes rows glides there from where it was, instead of jumping. So does a die whose row
         # recenters because another die left it or joined it.
@@ -503,6 +513,17 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 _burst(d, positions[i][0] * SS - r * 0.78, positions[i][1] * SS - r * 0.78, 13 * SS, points=8)
 
         if initiative:
+            # A faint line between people, hidden while the rows trade places.
+            moving_rows = sort_at is not None and sort_at <= f < sort_at + GLIDE + 2 and f < total
+            if not moving_rows:
+                spans = {}
+                for i, die in enumerate(dice):
+                    lo, hi = spans.get(die.group, (1e9, -1e9))
+                    spans[die.group] = (min(lo, positions[i][1]), max(hi, positions[i][1]))
+                ordered = sorted(spans.values())
+                for (_, hi), (lo, _) in zip(ordered, ordered[1:]):
+                    y = (hi + lo) / 2 * SS
+                    d.line([(PAD * SS, y), ((w - PAD) * SS, y)], fill=_mix(BG, MUTED, 0.3), width=2 * SS)
             name_font, tick_font = _font(19 * SS), _font(30 * SS)
             for g, name in enumerate(labels):
                 mine = [i for i, die in enumerate(dice) if die.group == g]
