@@ -66,6 +66,7 @@ class _Die:
     start: int
     settle: int
     spin: float
+    burst: int = -100  # when this die's explosion bursts, for a die that explodes
 
 
 def _ease(p: float) -> float:
@@ -121,33 +122,62 @@ def _draw_die(d, cx, cy, r, value, *, momentum, state, angle=0.0, glow=0.0):
     d.text((cx, cy - r * 0.12), str(value), font=_font(int(r * 0.68)), fill=text, anchor="mm")
 
 
-def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: random.Random) -> list[_Die]:
+def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: random.Random,
+          waves: bool = False) -> list[_Die]:
+    """Work out when each die starts and lands.
+
+    By default each explosion follows right after its own die lands. With waves, every die lands first, then
+    all the first explosions burst together, then all the second ones, and so on.
+    """
     dice: list[_Die] = []
     stagger = 2 if len(base) <= 8 else max(1, 16 // len(base))
 
     def add(chains, first_settle, is_momentum, still):
-        last = first_settle
+        start_at = len(dice)
+        grid: dict[tuple[int, int], _Die] = {}
         for ci, chain in enumerate(chains):
-            settle = first_settle + ci * stagger
             for k, value in enumerate(chain):
-                if k:
-                    settle = settle + 8
-                s = 0 if still else settle
-                dice.append(_Die(value, is_momentum, k > 0, k < len(chain) - 1,
-                                 start=(s - 8 if k else 0) if not still else -100,
-                                 settle=s if not still else -100,
-                                 spin=rng.choice((-1, 1)) * rng.uniform(2.5, 4.0)))
-                last = max(last, s)
-        return last
+                die = _Die(value, is_momentum, k > 0, k < len(chain) - 1, start=-100, settle=-100,
+                           spin=rng.choice((-1, 1)) * rng.uniform(2.5, 4.0))
+                grid[ci, k] = die
+                dice.append(die)
+        if still:
+            return 0
+        for ci, chain in enumerate(chains):
+            grid[ci, 0].start, grid[ci, 0].settle = 0, first_settle + ci * stagger
+        if waves:
+            last = max(grid[ci, 0].settle for ci in range(len(chains))) if chains else first_settle
+            depth = max((len(c) for c in chains), default=0)
+            for k in range(1, depth):
+                wave = [ci for ci, chain in enumerate(chains) if len(chain) > k]
+                begin = last + 6
+                for j, ci in enumerate(wave):
+                    die = grid[ci, k]
+                    die.start = begin + j
+                    die.settle = die.start + 8
+                    grid[ci, k - 1].burst = die.start
+                last = max(grid[ci, k].settle for ci in wave)
+        else:
+            for ci, chain in enumerate(chains):
+                for k in range(1, len(chain)):
+                    parent = grid[ci, k - 1]
+                    die = grid[ci, k]
+                    die.start = parent.settle
+                    die.settle = die.start + 8
+                    parent.burst = parent.settle
+        return max((d.settle for d in dice[start_at:]), default=first_settle)
 
     end = add(base, 8, False, still=animate != "all")
+    if animate != "all":
+        end = 0
     m_first = (end + 4) if animate == "all" else 8
     add(momentum, m_first, True, still=animate == "none")
     return dice
 
 
 def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, target: int = 8,
-           momentum_state: str | None = None, animate: str = "all", seed: int | None = None) -> tuple[bytes, str]:
+           momentum_state: str | None = None, animate: str = "all", seed: int | None = None,
+           waves: bool = False) -> tuple[bytes, str]:
     """Draw a roll. Returns (file bytes, file name).
 
     base and momentum are dice chains as rolled, where every die after the first in a chain is a bonus die
@@ -157,7 +187,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
     """
     momentum = momentum or []
     rng = random.Random(seed)
-    dice = _plan(base, momentum, animate, rng)
+    dice = _plan(base, momentum, animate, rng, waves)
     rejected = momentum_state == "rejected"
     n_final = len(dice)
     starting = len(base) + len(momentum)
@@ -238,12 +268,13 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
             since = f - die.settle
             pop = 1.0 + 0.12 * max(0.0, 1 - since / 3)
             glow = (1.0 if since > 2 else since / 2) if state == "success" else 0.0
-            if die.explodes and 0 <= since <= 6:
-                b = min(1.0, since / 3)
-                fade = 1.0 if since < 4 else max(0.0, 1 - (since - 4) / 3)
+            boom = f - die.burst
+            if die.explodes and 0 <= boom <= 6:
+                b = min(1.0, boom / 3)
+                fade = 1.0 if boom < 4 else max(0.0, 1 - (boom - 4) / 3)
                 if fade:
-                    _burst(d, cx, cy, r * (1.0 + 0.9 * b), points=12, inner=0.55, angle=since * 0.15, fade=fade)
-                pop = 1.0 + 0.18 * math.sin(min(since, 6) / 6 * math.pi)
+                    _burst(d, cx, cy, r * (1.0 + 0.9 * b), points=12, inner=0.55, angle=boom * 0.15, fade=fade)
+                pop = 1.0 + 0.18 * math.sin(min(boom, 6) / 6 * math.pi)
             _draw_die(d, cx, cy, r * pop, die.value, momentum=die.momentum, state=state, glow=glow)
         for i, die in enumerate(dice):
             if die.bonus and (f >= die.settle or f >= total):
