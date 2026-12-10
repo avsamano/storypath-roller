@@ -104,7 +104,7 @@ NPCs can have full sheets. Under Players, press Import Sheet, leave the owner em
 
 ## Initiative
 
-**Initiative** rolls for every character in the session. Pick NPCs from the roster and add one-off NPCs with their pools, then press Roll. It posts everyone in tick order. The group fills the slots and passes Focus by the book's rules.
+**Initiative** rolls for every character in the session. Pick NPCs from the roster and add one-off NPCs with their pools, then press Roll. It posts everyone in tick order, with an animation that rolls everyone's dice on a row each, then slides the rows into tick order. The group fills the slots and passes Focus by the book's rules.
 
 ## Commands
 

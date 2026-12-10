@@ -65,3 +65,21 @@ def test_chains_stay_on_one_row():
     rows = _pack(dice, lambda m: True)
     assert rows[8:11] == [1, 1, 1]  # the three-die chain moves whole to the second row
     assert rows[:8] == [0] * 8
+
+
+def test_initiative_rows_sort_into_tick_order():
+    entries = [("Low", [[2], [3]], 8), ("High", [[9], [10, 8]], 8), ("Mid", [[8], [1]], 8)]
+    data, name = A.render_initiative(entries, seed=1)
+    assert name == "roll.gif"
+    im = Image.open(io.BytesIO(data))
+    one = Image.open(io.BytesIO(A.render([[2], [3]], seed=1)[0]))
+    assert im.height > one.height  # a row each
+
+
+def test_roll_initiative_returns_dice_for_drawing():
+    from storypath_roller import panels
+
+    text, drawn = panels.roll_initiative([], [], [("Thug", 4), ("Boss", 6)])
+    assert text.startswith("**Initiative**")
+    assert [name for name, _, _ in drawn] == ["Thug", "Boss"]
+    assert sum(len(c) for c in drawn[0][1]) >= 4

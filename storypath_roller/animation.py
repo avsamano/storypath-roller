@@ -73,6 +73,7 @@ class _Die:
     room: int = -100  # when the dice beside a bonus die start sliding apart to make room for it
     wrap: int = -100  # when a bonus die starts counting toward its row, which can push dice to the next row
     chain: tuple = ()  # which rolled die this one belongs to, with its bonus dice
+    group: int = 0  # whose roll this is, when one picture shows several, like initiative
     room_len: int = 4  # how many frames that takes
 
 
@@ -89,6 +90,8 @@ def _pack(dice: list[_Die], counted) -> list[int]:
         while j < len(dice) and dice[j].chain == dice[i].chain:
             j += 1
         size = sum(1 for m in range(i, j) if counted(m))
+        if used and i and dice[i].group != dice[i - 1].group:
+            row, used = row + 1, 0  # each person's dice start their own row
         # A chain that doesn't fit what's left of the row starts a new one. That includes a chain longer
         # than a whole row, so it fills its first row and carries straight on to the next.
         if size and used and used + size > PER_ROW:
@@ -177,7 +180,7 @@ def _draw_die(d, cx, cy, r, value, *, momentum, state, angle=0.0, glow=0.0):
 
 
 def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: random.Random,
-          waves: bool = False, cascade: str | None = None) -> list[_Die]:
+          waves: bool = False, cascade: str | None = None, chain_groups: list[int] | None = None) -> list[_Die]:
     """Work out when each die starts and lands.
 
     By default each explosion follows right after its own die lands. With waves, every die lands first, then
@@ -194,6 +197,8 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
                 die = _Die(value, is_momentum, k > 0, k < len(chain) - 1, start=-100, settle=-100,
                            spin=rng.choice((-1, 1)) * rng.uniform(2.5, 4.0))
                 die.chain = (is_momentum, ci)
+                if chain_groups and not is_momentum:
+                    die.group = chain_groups[ci]
                 grid[ci, k] = die
                 dice.append(die)
         if still:
@@ -252,9 +257,30 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
     return dice
 
 
+LABEL_W = 230  # the name column in an initiative picture
+
+
+def render_initiative(entries: list[tuple[str, list[list[int]], int]], seed: int | None = None) -> tuple[bytes, str]:
+    """Draw everyone's initiative in one picture: a row each, then the rows glide into tick order.
+
+    entries are (name, dice chains, target number), in the order the bot rolled them.
+    """
+    base, groups, labels, targets, ticks, pools = [], [], [], [], [], []
+    for g, (name, chains, target) in enumerate(entries):
+        base += chains
+        groups += [g] * len(chains)
+        labels.append(name)
+        targets.append(target)
+        ticks.append(sum(1 for chain in chains for v in chain if v >= target))
+        pools.append(len(chains))
+    return render(base, seed=seed, chain_groups=groups, labels=labels, targets=targets, ticks=ticks, pools=pools)
+
+
 def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, target: int = 8,
            momentum_state: str | None = None, animate: str = "all", seed: int | None = None,
-           waves: bool = True, cascade: str | None = "up", marks: bool = True) -> tuple[bytes, str]:
+           waves: bool = True, cascade: str | None = "up", marks: bool = True,
+           chain_groups: list[int] | None = None, labels: list[str] | None = None, targets: list[int] | None = None,
+           ticks: list[int] | None = None, pools: list[int] | None = None) -> tuple[bytes, str]:
     """Draw a roll. Returns (file bytes, file name).
 
     base and momentum are dice chains as rolled, where every die after the first in a chain is a bonus die
@@ -264,24 +290,50 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
     """
     momentum = momentum or []
     rng = random.Random(seed)
-    dice = _plan(base, momentum, animate, rng, waves, cascade)
+    dice = _plan(base, momentum, animate, rng, waves, cascade, chain_groups)
     rejected = momentum_state == "rejected"
     n_final = len(dice)
     starting = len(base) + len(momentum)
-    single_row = max(n_final, starting) <= PER_ROW
-    slots = max(n_final, min(starting + SPARE, PER_ROW)) if single_row else PER_ROW
-    rows = 1 if single_row else max(_pack(dice, lambda m: True)) + 1
+    initiative = labels is not None
+    single_row = not initiative and max(n_final, starting) <= PER_ROW
+    final_rows = _pack(dice, lambda m: True)
+    rows = 1 if single_row else max(final_rows) + 1
     step = DIE + GAP
-    w = PAD * 2 + slots * DIE + (slots - 1) * GAP
+    if initiative:
+        per_group = [sum(1 for die in dice if die.group == g) for g in range(len(labels))]
+        slots = min(PER_ROW, max(per_group))
+        w = PAD * 2 + LABEL_W + slots * DIE + (slots - 1) * GAP
+    else:
+        slots = max(n_final, min(starting + SPARE, PER_ROW)) if single_row else PER_ROW
+        w = PAD * 2 + slots * DIE + (slots - 1) * GAP
     h = PAD * 2 + rows * DIE + (rows - 1) * GAP + CAPTION
     last = max([d.settle for d in dice] + [0])
     total = 0 if animate == "none" else last + 7
+    # Initiative rows glide into tick order once every die has landed. Ties go to the bigger pool (p. 101).
+    sort_at, remap = None, {}
+    if initiative:
+        order = sorted(range(len(labels)), key=lambda g: (-ticks[g], -pools[g], g))
+        group_rows = {g: sorted({final_rows[i] for i, die in enumerate(dice) if die.group == g})
+                      for g in range(len(labels))}
+        nxt = 0
+        for g in order:
+            for row in group_rows[g]:
+                remap[row] = nxt
+                nxt += 1
+        if any(k != v for k, v in remap.items()) and animate != "none":
+            sort_at = last + 8
+            total = sort_at + GLIDE + 8
+        elif animate == "none":
+            sort_at = 0
     r = DIE * 0.5 * SS
     caption_font = _font(20 * SS)  # readable when Discord shrinks the image on a phone
 
+    def aim(die):
+        return targets[die.group] if targets else target
+
     def counted(f):
-        base_hits = sum(1 for d in dice if not d.momentum and f >= d.settle and d.value >= target)
-        mom_hits = sum(1 for d in dice if d.momentum and f >= d.settle and d.value >= target)
+        base_hits = sum(1 for d in dice if not d.momentum and f >= d.settle and d.value >= aim(d))
+        mom_hits = sum(1 for d in dice if d.momentum and f >= d.settle and d.value >= aim(d))
         return base_hits, mom_hits
 
     last_pos: list[tuple[float, float] | None] = [None] * len(dice)
@@ -316,13 +368,18 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
             rows_of.setdefault(row, []).append(i)
         positions = [(0.0, 0.0)] * len(dice)
         row_of = [0] * len(dice)
+        sorted_now = sort_at is not None and f >= sort_at
         for row, members in rows_of.items():
             visible = sum(present[i] for i in members)
-            left = (w - (visible * DIE + max(0.0, visible - 1) * GAP)) / 2
+            if initiative:
+                left = PAD + LABEL_W  # rows line up after the names
+            else:
+                left = (w - (visible * DIE + max(0.0, visible - 1) * GAP)) / 2
+            shown_row = remap.get(row, row) if sorted_now else row
             x = 0.0
             for i in members:
-                positions[i] = (left + x + DIE / 2 * present[i], PAD + DIE / 2 + row * step)
-                row_of[i] = row
+                positions[i] = (left + x + DIE / 2 * present[i], PAD + DIE / 2 + shown_row * step)
+                row_of[i] = shown_row
                 x += present[i] * step
         # A die that changes rows glides there from where it was, instead of jumping. So does a die whose row
         # recenters because another die left it or joined it.
@@ -342,8 +399,9 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
             starting.sort(key=lambda i: (last_pos[i][1], last_pos[i][0]))
         elif cascade == "up":
             starting = _clear_path_order(starting, last_pos, positions)
+        together = sort_at is not None and f == sort_at  # sorted rows move as whole rows, all at once
         for n, i in enumerate(starting):
-            glides[i] = (last_pos[i], f + (n * CASCADE if cascade else 0))
+            glides[i] = (last_pos[i], f + (n * CASCADE if cascade and not together else 0))
         for i in range(len(dice)):
             if i in glides:
                 (fx, fy), began = glides[i]
@@ -418,7 +476,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 continue
             if die.momentum and rejected:
                 state = "rejected"
-            elif die.value >= target:
+            elif die.value >= aim(die):
                 state = "success"
             elif die.value == 1:
                 state = "one"
@@ -443,6 +501,26 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         for i, die in enumerate(dice):
             if die.bonus and (f >= die.settle or f >= total):
                 _burst(d, positions[i][0] * SS - r * 0.78, positions[i][1] * SS - r * 0.78, 13 * SS, points=8)
+
+        if initiative:
+            name_font, tick_font = _font(19 * SS), _font(30 * SS)
+            for g, name in enumerate(labels):
+                mine = [i for i, die in enumerate(dice) if die.group == g]
+                if not mine:
+                    continue
+                top = min(positions[i][1] for i in mine)
+                y = sum(positions[i][1] for i in mine if abs(positions[i][1] - top) < step / 2) / \
+                    sum(1 for i in mine if abs(positions[i][1] - top) < step / 2)
+                short = name if len(name) <= 16 else name[:15] + "…"
+                d.text(((PAD + 4) * SS, y * SS), short, font=name_font, fill=WHITE, anchor="lm")
+                done = max(dice[i].settle for i in mine)
+                tick_text, tick_color = (str(ticks[g]), TEAL_GLOW) if f >= done or f >= total else ("…", MUTED)
+                d.text(((PAD + LABEL_W - 22) * SS, y * SS), tick_text, font=tick_font, fill=tick_color, anchor="rm")
+            caption = "Initiative order" if sort_at is None or f >= sort_at else "Initiative"
+            color = WHITE if f >= total else MUTED
+            d.text((w * SS / 2, (h - CAPTION / 2 - 4) * SS), caption, font=caption_font, fill=color, anchor="mm")
+            frames.append(img.reduce(SS))
+            continue
 
         b_hits, m_hits = counted(f if f < total else 10**6)
         if f < min(dd.settle for dd in dice) and f < total:

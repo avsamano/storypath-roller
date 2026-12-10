@@ -5,6 +5,7 @@ hold at most three buttons so they're easy to tap on a phone. Results that the t
 """
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import io
 import json
@@ -12,7 +13,7 @@ from importlib import resources as pkg
 
 import discord
 
-from . import momentum as M
+from . import animation, momentum as M
 from .core import (
     Ctx, UserError, add_momentum, context, describe_resources, injury_penalty, record, settle_vote, update_pin,
 )
@@ -431,7 +432,7 @@ class CharacterPanel(Panel):
         self.add_item(Button("◂ Back", lambda i: self.go(i, "sheet"), 0, style=discord.ButtonStyle.primary))
 
     def _screen_more(self) -> None:
-        self.add_item(Button("Initiative", self.act(self._initiative), 0))
+        self.add_item(Button("Initiative", self._initiative, 0))
         self.add_item(Button("Roll History", self._history, 0))
         if self.char.status == "away":
             self.add_item(Button("I'm Back", self.act(self._back_from_away), 0))
@@ -539,10 +540,19 @@ class CharacterPanel(Panel):
         self.preview = None
         await self.go(interaction, "home", "Sheet replaced.")
 
-    async def _initiative(self, interaction) -> str:
-        ticks, pool, detail = initiative(self.char.sheet)
-        await public(interaction, f"🎲 {self.char.sheet.roll_name} initiative: **{ticks}** ({detail})")
-        return f"Initiative {ticks}."
+    async def _initiative(self, interaction):
+        ticks, pool, detail, chains = initiative(self.char.sheet)
+        await interaction.response.edit_message(content="Rolling initiative…", embed=None, view=None)
+        file = None
+        if self.ctx.game.animate:
+            try:
+                data, name = await asyncio.to_thread(animation.render, chains, target=self.char.sheet.target)
+                file = discord.File(io.BytesIO(data), filename=name)
+            except Exception:
+                file = None
+        await public(interaction, f"🎲 {self.char.sheet.roll_name} initiative: **{ticks}** ({detail})",
+                     **({"file": file} if file else {}))
+        await self.go(interaction, self.screen, f"Initiative {ticks}.")
 
     async def _history(self, interaction):
         rows = await self.ctx.store.roll_history(self.char.id, True, 10)

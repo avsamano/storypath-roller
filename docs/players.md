@@ -20,7 +20,7 @@ Below that are six buttons:
 | Injuries | Takes or heals a Condition |
 | Momentum | Starts a vote to spend Momentum, such as on a Skill Trick |
 | Sheet | Views, downloads, or replaces your sheet, or gets the blank template |
-| More | Rolls initiative, shows your roll history, or marks you away or back |
+| More | Rolls initiative with the dice animation, shows your roll history, or marks you away or back |
 
 Every screen past the first has a Back button. If you have more than one character in the game, a menu at the top switches between them.
 

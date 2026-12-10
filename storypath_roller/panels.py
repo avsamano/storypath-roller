@@ -1,17 +1,21 @@
 """Panels the SG and players fill in instead of typing: roll requests, SG rolls, initiative, and Momentum spends."""
 from __future__ import annotations
 
+import asyncio
+import io
+import logging
 from dataclasses import dataclass, field
 
 import discord
 
-from . import dice, momentum as M
+from . import animation, dice, momentum as M
 from .core import Ctx, UserError, context, post_roll, record, settle_vote, update_pin, voters_for
 from .db import Character
 from .sheet import ATTRIBUTES, SKILLS, SheetError, display, norm, parse_pool
 from .ui import HostedView, PanelHost, PanelState, RequestButton, VoteButton, guarded
 
 PATH_TYPES = ["origin", "role", "society"]
+log = logging.getLogger(__name__)
 
 
 class Panel(HostedView):
@@ -444,26 +448,41 @@ async def open_sg_roll_picker(interaction: discord.Interaction, ctx: Ctx, host: 
 
 # Initiative
 
-def initiative(sheet) -> tuple[int, int, str]:
-    """The lower of Athletics + Cunning or Empathy + Dexterity (p. 101). Returns (ticks, pool, detail)."""
+def initiative(sheet) -> tuple[int, int, str, list[list[int]]]:
+    """The lower of Athletics + Cunning or Empathy + Dexterity (p. 101). Returns (ticks, pool, detail, chains)."""
     a = sheet.skills["athletics"] + sheet.attributes["cunning"]
     b = sheet.skills["empathy"] + sheet.attributes["dexterity"]
     pool, label = (a, "Athletics + Cunning") if a <= b else (b, "Empathy + Dexterity")
     chains = dice.roll_pool(pool)
-    return dice.count_successes(chains, sheet.target), pool, f"{label} {dice.format_chains(chains)}"
+    return dice.count_successes(chains, sheet.target), pool, f"{label} {dice.format_chains(chains)}", chains
 
 
-def initiative_text(cast, npcs, one_offs) -> str:
-    entries = []
+def roll_initiative(cast, npcs, one_offs) -> tuple[str, list[tuple[str, list[list[int]], int]]]:
+    """Roll for everyone. Returns the post's text, and each roller's dice for the animation, in rolled order."""
+    entries, drawn = [], []
     for c in list(cast) + list(npcs):
-        ticks, pool, detail = initiative(c.sheet)
+        ticks, pool, detail, chains = initiative(c.sheet)
         entries.append((ticks, pool, c.sheet.roll_name, detail))
+        drawn.append((c.sheet.roll_name, chains, c.sheet.target))
     for name, size in one_offs:
         chains = dice.roll_pool(size)
         entries.append((dice.count_successes(chains), size, name, dice.format_chains(chains)))
+        drawn.append((name, chains, 8))
     entries.sort(key=lambda e: (e[0], e[1]), reverse=True)  # ties go to the bigger pool (p. 101)
     lines = [f"{i + 1}. **{name}** {ticks} ({detail})" for i, (ticks, pool, name, detail) in enumerate(entries)]
-    return "**Initiative**\n" + "\n".join(lines)
+    return "**Initiative**\n" + "\n".join(lines), drawn
+
+
+async def initiative_file(game, drawn) -> discord.File | None:
+    """The initiative animation, or None when the game has animation off or drawing fails."""
+    if not game.animate or not drawn:
+        return None
+    try:
+        data, name = await asyncio.to_thread(animation.render_initiative, drawn)
+    except Exception:
+        log.exception("Couldn't draw initiative")
+        return None
+    return discord.File(io.BytesIO(data), filename=name)
 
 
 async def open_initiative_panel(interaction: discord.Interaction, ctx: Ctx, host: PanelHost | None = None,
@@ -524,9 +543,18 @@ class InitiativePanel(Panel):
 
     async def _roll(self, interaction):
         npcs = [c for c in self.npcs if c.id in self.npc_ids]
-        text = initiative_text(self.cast, npcs, self.one_offs)
-        await interaction.channel.send(text, allowed_mentions=discord.AllowedMentions.none())
-        await self.close(interaction, "Initiative rolled.")
+        if not self.cast and not npcs and not self.one_offs:
+            raise UserError("Nobody to roll for. Add NPCs, or start a session with a cast.")
+        text, drawn = roll_initiative(self.cast, npcs, self.one_offs)
+        await interaction.response.edit_message(content="Rolling initiative…", embed=None, view=None)
+        file = await initiative_file(self.ctx.game, drawn)
+        extra = {"file": file} if file else {}
+        await interaction.channel.send(text, allowed_mentions=discord.AllowedMentions.none(), **extra)
+        self.stop()
+        if self.back is not None:
+            await self.back(interaction, "Initiative rolled.")
+        else:
+            await interaction.edit_original_response(content="Initiative rolled.")
 
 
 # Momentum spends
