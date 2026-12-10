@@ -4,6 +4,8 @@ A Discord bot for Trinity Continuum play-by-post games. It rolls dice by the cor
 
 The first release covers Talents.
 
+<img src="https://raw.githubusercontent.com/avsamano/storypath-roller/main/docs/images/roll-post.gif" alt="A roll posted in a Discord thread: the dice tumble and land, and the result card shows a Competent success" width="420"> <img src="https://raw.githubusercontent.com/avsamano/storypath-roller/main/docs/images/character-panel.png" alt="The character panel, with Inspiration, health, and Momentum at a glance and buttons below" width="420">
+
 ## Features
 
 - Four commands, each opening a private click-through panel: `/roll`, `/character`, `/sg`, and `/help`
@@ -71,8 +73,13 @@ Run the bot outside Docker with `DISCORD_TOKEN=... python -m storypath_roller`. 
 | `permissions.py` | Deciding who's an SG |
 | `core.py` | Shared actions like rolling, votes, and Consolation |
 | `ui.py` | The roll panel and the buttons on posted messages |
-| `render.py` | How results look |
-| `commands/` | The slash commands |
+| `panels.py` | The request, SG roll, initiative, and Momentum panels |
+| `home.py` | The `/character` and `/sg` panels |
+| `render.py` | How results and posts read |
+| `animation.py` | The dice pictures |
+| `commands/` | The four slash commands |
+
+The pictures in this README and the docs come from the bot's own output. After changing how a post looks, remake them with `python tools/docs_images.py`, which needs Playwright and Chrome or Chromium.
 
 ## Legal
 

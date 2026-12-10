@@ -11,6 +11,8 @@ The top of the panel is a summary card:
 - **Players**: active characters, plus anyone away
 - **Waiting**: open Momentum votes, and roll requests nobody has rolled yet
 
+![The SG panel: session, Momentum, players, and anything waiting, with six buttons below](images/sg-panel.png)
+
 Below it are six buttons:
 
 | Button | What it opens |
@@ -39,6 +41,8 @@ Sessions run in threads under the campaign channel, so run `/sg` in the thread a
 - **Reset** redoes everything a new session does without leaving the thread. Momentum goes back to its starting value and Inspiration refills. Injuries stay. You see a preview first, and the post in the thread has an Undo button only the SG can use.
 - **End** closes the session. Open Momentum votes close, with unanswered voters counting as yes, and the bot offers to archive the thread. Starting a session again in the same thread begins a fresh one.
 
+![The post when a session starts, listing Momentum, the cast, and Inspiration](images/session-start.png)
+
 Rolls outside a session, in the main channel or a thread with no session, use sheets but never change Momentum or characters.
 
 ### Joining a Thread Already in Play
@@ -60,6 +64,8 @@ Everything stays in the thread. Anything players shouldn't see is behind a 🔒 
 - **Undo buttons.** Undo buttons on posts, such as the one on a session reset or on Taken Out Momentum, only work for the SG.
 - **History.** Settings → History shows you the game's recent history privately: secret rolls, hidden results, sheet changes, status changes, Inspiration spends, rerolls, Momentum changes, and vote results. A menu filters it to one character.
 
+![A roll with a hidden Difficulty showing only the success count, and the SG's private view of the full result](images/sg-view.png)
+
 Changes everyone should know about, like sheet replacements and status changes, are posted in the channel where they happen, so the whole table sees them.
 
 If you'd rather also have the history copied to a private channel as it happens, pick one in Settings. Log Channel Off stops it.
@@ -72,6 +78,8 @@ Rolls → **Request a Roll** builds a request:
 2. Pick an Attribute and a Skill. The Skill list also has Origin, Role, and Society Path, and each character rolls their own Path of that type.
 3. Press Options to set Difficulty and Complication, turn on Hidden if players shouldn't see the Difficulty, add a Note for what's at stake, or set up an opposed roll.
 4. Check the preview, which shows each character's pool and dice, and press Send.
+
+![The request panel with two characters picked, and the request it posts with a Roll button for each](images/request.png)
 
 The bot posts the request with a Roll button for each character, and only that character's player can press it. Pressing it opens their roll panel already filled in, so they can add bonuses before rolling. They can't change the Difficulty or Complication you set.
 
@@ -96,6 +104,9 @@ NPCs can have full sheets. Under Players, press Import Sheet, leave the owner em
 
 **Players** lists every character with their status and owner. Pick one to:
 
+![The Players screen listing each character's status and owner](images/sg-players.png)
+
+
 - change their status: active, away, retired, NPC, or dead. See [Roster](roster.md).
 - give them to a different player, or make them an NPC
 - press **Open Character** for the same panel players get, with their Inspiration, injuries, rolls, and sheet
@@ -105,6 +116,8 @@ NPCs can have full sheets. Under Players, press Import Sheet, leave the owner em
 ## Initiative
 
 **Initiative** rolls for every character in the session. Pick NPCs from the roster and add one-off NPCs with their pools, then press Roll. It posts everyone in tick order, with an animation that rolls everyone's dice on a row each, then slides the rows into tick order. The group fills the slots and passes Focus by the book's rules.
+
+![An initiative post: everyone's dice roll on a row each, then the rows slide into tick order](images/initiative.gif)
 
 ## Commands
 

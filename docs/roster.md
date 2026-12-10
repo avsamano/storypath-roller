@@ -35,6 +35,9 @@ A player can be away and come back, leave and return, or hand a character to the
 
 ## Changing Status
 
+![The SG's Players screen listing each character's status and owner](images/sg-players.png)
+
+
 - Players mark themselves away and back from `/character` → More. They can add a return date, and the bot reminds the SG in the campaign channel that day.
 - The SG changes any status from `/sg` → Players, and the bot posts each change in the channel.
 - To replace a dead or retired character, the player imports a new sheet. The new character starts active, and the old one keeps its status and history.

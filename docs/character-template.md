@@ -8,6 +8,9 @@ The blank template is [`storypath_roller/data/character-template.yaml`](../story
 
 1. Run `/character` and press **Get Template**. The bot sends you the blank file, short instructions, and a prompt for having an AI fill it in. You can also download it from this repository.
 2. Fill it in from your sheet.
+
+    ![The Get Template message: steps, the wiki link, the AI prompt, and the template file](images/get-template.png)
+
 3. Press **Import Sheet** and drop the file into the pop-up.
 
 The bot rejects a file with a missing Attribute, an unknown Skill, or a rating out of range, and lists every problem to fix. The character belongs to whoever imports it. An SG can import a sheet for a player, or as an NPC, from `/sg` → Players.

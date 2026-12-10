@@ -11,6 +11,8 @@ Run `/character` in the campaign channel or a session thread. The top of the pan
 - **Health**, your worst injury and its penalty
 - **Momentum**, the session pool, when you're in a session thread
 
+![The character panel: status, Inspiration, health, and Momentum, with six buttons below](images/character-panel.png)
+
 Below that are six buttons:
 
 | Button | What it does |
@@ -29,6 +31,9 @@ A panel closes after 14 minutes without a click, since Discord stops letting bot
 ## Getting Your Character In
 
 The first time you run `/character`, it walks you through it:
+
+![The panel before you have a character, with Import Sheet and Get Template buttons](images/character-new.png)
+
 
 1. Press **Get Template**. The bot sends you the blank file, short instructions, and a prompt for having an AI fill it in from your existing sheet.
 2. Fill in the template, by hand or with an AI. Only your name, Attributes, and Skills are required. See [Character Template](character-template.md) for every field.
@@ -52,9 +57,13 @@ Imports and replacements post a short note in the channel, so the table knows wh
 
 The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 dice, Enhancement +1, Difficulty 2." Press Roll from any page.
 
+![The roll panel with Presence and Persuasion picked, showing 6 dice and Enhancement +1](images/roll-panel.png)
+
 **Plain dice.** For a roll that isn't built from your sheet, skip the Attribute and Skill, go to Adjust, and use Dice + to set the number of dice.
 
 ## What a Result Shows
+
+![A roll result card: Competent success as the heading, the math under it, and 1 extra success to spend](images/roll-result.png)
 
 ```
 🎲 Mara · Presence + Persuasion · 6 dice
@@ -68,6 +77,10 @@ Momentum 4/12
 
 Above the result, an animation shows the dice tumbling and landing. Successes glow, 1s turn red, and Momentum dice are amber. Exploding dice go in waves once every die has landed: the dice that exploded burst together, the others move aside to make room, and the bonus dice drop in. Any bonus dice that explode go in the next wave.
 
+| A plain roll | Exploding dice | Momentum dice |
+| --- | --- | --- |
+| ![Six dice tumble and land](images/dice-roll.gif) | ![Dice land, then the 10s burst and their bonus dice drop in](images/dice-explosions.gif) | ![The rolled dice land, then amber Momentum dice tumble in](images/dice-momentum.gif) |
+
 When it's done, a die that exploded keeps a faint burst behind it, each bonus die has a small starburst, and a bracket joins each die to the bonus dice it set off. The SG can turn the animation off for the game. To watch it again, click the picture to open it full size.
 
 The result comes first, as a heading, with the math under it and anything extra, like successes left to spend, as a short list. A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted roll. Each result also posts as one plain line of text, so session-recap bots that import the thread pick it up. In a practice session, both are labeled practice.
@@ -80,6 +93,8 @@ The book says the table agrees before anyone spends Momentum. In play-by-post th
 2. All the dice roll at once. The Momentum dice show separately, marked pending, and the result shows the outcome with and without them.
 3. The Momentum you spent is set aside so nobody else can spend it while the vote runs.
 4. If the vote passes, the Momentum dice count. If it's rejected, they drop out and the Momentum goes back in the pool.
+
+![A roll waiting on a Momentum vote, showing the result with and without Momentum, and a separate vote post listing who has approved](images/momentum-vote.png)
 
 If you didn't spend Momentum before rolling, the result has a Spend Momentum button that adds the extra dice the same way. For Skill Tricks and anything else that costs Momentum, press **Momentum** on your character panel. Pick a Skill Trick and the bot fills in the cost, or set an amount and give a reason, then press Start vote.
 

@@ -45,6 +45,8 @@ def rewrite_links(text: str, repo: str) -> str:
         path, _, anchor = target.partition("#")
         anchor = f"#{anchor}" if anchor else ""
         name = Path(path).name
+        if path.startswith("images/"):  # pictures live in docs/images in the repository
+            return f"](https://raw.githubusercontent.com/{repo}/main/docs/{path})"
         if name in PAGES and not path.startswith(".."):
             return f"]({PAGES[name]}{anchor})"
         clean = path

@@ -24,6 +24,12 @@ The bot uses the Trinity Continuum Core Rulebook as written. Page numbers are th
 | Facet actions | Spending 1 Inspiration adds Enhancement equal to the Facet's rating | 153 |
 | Regaining Inspiration | Refills at the start of each session and returns 1 at each new scene | 154 |
 
+## How Results Look
+
+Each roll's card leads with the result, then the math, then anything extra as a short list.
+
+![Four roll cards: a Competent success, a Failure, a Botch that adds 2 Momentum, and a hidden-Difficulty roll showing only its success count](images/results.png)
+
 ## Calls the Bot Makes
 
 The book leaves room on a few points, so the bot handles them this way:

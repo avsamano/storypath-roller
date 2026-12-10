@@ -55,7 +55,9 @@ def extras(out: Outcome, hidden_difficulty: bool = False) -> list[str]:
 
 def result_block(out: Outcome, hidden_difficulty: bool = False, more: list[str] | None = None) -> str:
     """A result as Discord markdown: a big heading, the math under it, then a short list."""
-    lines = [f"## {heading(out, hidden_difficulty)}", math_line(out, hidden_difficulty)]
+    lines = [f"## {heading(out, hidden_difficulty)}"]
+    if not (hidden_difficulty and not out.enhancement_applied):  # a hidden count with nothing added says it all
+        lines.append(math_line(out, hidden_difficulty))
     lines += [f"• {item}" for item in extras(out, hidden_difficulty) + list(more or [])]
     return "\n".join(lines)
 

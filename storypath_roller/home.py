@@ -53,7 +53,7 @@ def template_message() -> tuple[str, discord.File]:
         "3. Run `/character` and press **Import Sheet** to upload it.\n\n"
         f"The full guide is on the wiki: <{WIKI_URL}>\n\n"
         "**Let an AI fill it in.** Give an AI assistant your character sheet, this template, and this prompt:\n"
-        f"```\n{AI_PROMPT}\n```"
+        f"```\n{AI_PROMPT}\n```\n"
         "Check its list of unsure items before you import."
     )
     return text, discord.File(io.BytesIO(template_text().encode()), filename="character-template.yaml")
