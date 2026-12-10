@@ -89,6 +89,8 @@ def _pack(dice: list[_Die], counted) -> list[int]:
         while j < len(dice) and dice[j].chain == dice[i].chain:
             j += 1
         size = sum(1 for m in range(i, j) if counted(m))
+        # A chain that doesn't fit what's left of the row starts a new one. That includes a chain longer
+        # than a whole row, so it fills its first row and carries straight on to the next.
         if size and used and used + size > PER_ROW:
             row, used = row + 1, 0
         for m in range(i, j):
@@ -374,13 +376,26 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 by_row: dict[float, list[float]] = {}
                 for i in members:
                     by_row.setdefault(round(positions[i][1]), []).append(positions[i][0])
-                for y, xs in by_row.items():
+                # A chain too long for one row gets a bracket piece per row. Where it breaks, the piece
+                # ends in an arrow instead of a closed end, and the next row's piece starts with one, like a
+                # line of text carrying on.
+                ys = sorted(by_row)
+                color = _mix(BG, BURST, 0.75)
+                for n, y in enumerate(ys):
+                    xs = by_row[y]
                     x0, x1 = (min(xs) - DIE * 0.42) * SS, (max(xs) + DIE * 0.42) * SS
                     x1 = x0 + (x1 - x0) * max(grow, 0.02)
                     yb = (y + DIE * 0.56) * SS
-                    color = _mix(BG, BURST, 0.75)
-                    d.line([(x0, yb - 6 * SS), (x0, yb), (x1, yb), (x1, yb - 6 * SS)], fill=color, width=3 * SS,
-                           joint="curve")
+                    first, last = n == 0, n == len(ys) - 1
+                    tick = 6 * SS
+                    points = ([(x0, yb - tick)] if first else []) + [(x0, yb), (x1, yb)] + \
+                             ([(x1, yb - tick)] if last else [])
+                    d.line(points, fill=color, width=3 * SS, joint="curve")
+                    head = 7 * SS
+                    if not last and grow >= 1:  # carries on below
+                        d.polygon([(x1 + head, yb), (x1 - 2, yb - head), (x1 - 2, yb + head)], fill=color)
+                    if not first:  # carried on from above
+                        d.polygon([(x0 + head * 1.6, yb), (x0 + 2, yb - head), (x0 + 2, yb + head)], fill=color)
 
         # Dice moving to a new row are drawn last, a little bigger, as if picked up and set down on top.
         lift = {i: math.sin(min(1.0, max(0.0, (f - began) / GLIDE)) * math.pi)
