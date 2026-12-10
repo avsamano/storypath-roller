@@ -17,8 +17,8 @@ from PIL import Image, ImageDraw, ImageFont
 SS = 2  # draw at double size, then shrink, for smooth edges
 DIE = 76  # die height in pixels
 GAP = 16
-PAD = 20
-CAPTION = 30
+PAD = 32  # room for a burst or glow on a die at the edge
+CAPTION = 40
 PER_ROW = 10
 SPARE = 2  # empty slots every single-row image gets, so room alone doesn't give away an explosion
 FRAME_MS = 70
@@ -170,7 +170,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
     last = max([d.settle for d in dice] + [0])
     total = 0 if animate == "none" else last + 7
     r = DIE * 0.5 * SS
-    caption_font = _font(14 * SS)
+    caption_font = _font(20 * SS)  # readable when Discord shrinks the image on a phone
 
     def counted(f):
         base_hits = sum(1 for d in dice if not d.momentum and f >= d.settle and d.value >= target)
@@ -190,21 +190,28 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         present = [1.0 if not die.bonus else min(1.0, max(0.0, (f - die.start) / 4)) for die in dice]
         if f >= total:
             present = [1.0] * len(dice)
-        positions = []
-        acc = 0.0
-        visible = sum(present)
-        if single_row:
-            row_w = visible * DIE + max(0.0, visible - 1) * GAP
-            left = (w - row_w) / 2
-            for i in range(len(dice)):
-                positions.append((left + acc + DIE / 2 * present[i], PAD + DIE / 2))
-                acc += present[i] * step
-        else:
-            for i in range(len(dice)):
-                row = int(acc // PER_ROW)
-                col = acc - row * PER_ROW
-                positions.append((PAD + DIE / 2 + col * step, PAD + DIE / 2 + row * step))
-                acc += present[i]
+        # Every row is centered, so dice spread out from the middle as bonus dice arrive.
+        # Rows break every PER_ROW dice that are showing, so no row runs past the edge. A bonus die that's
+        # still arriving takes its place right away, and the row widens as it slides in.
+        rows_of: dict[int, list[int]] = {}
+        shown = 0
+        for i in range(len(dice)):
+            if single_row:
+                row = 0
+            elif present[i] > 0:
+                row = shown // PER_ROW
+                shown += 1
+            else:
+                row = max(0, shown - 1) // PER_ROW
+            rows_of.setdefault(row, []).append(i)
+        positions = [(0.0, 0.0)] * len(dice)
+        for row, members in rows_of.items():
+            visible = sum(present[i] for i in members)
+            left = (w - (visible * DIE + max(0.0, visible - 1) * GAP)) / 2
+            x = 0.0
+            for i in members:
+                positions[i] = (left + x + DIE / 2 * present[i], PAD + DIE / 2 + row * step)
+                x += present[i] * step
 
         for i, die in enumerate(dice):
             if f < die.start and f < total:
