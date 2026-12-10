@@ -813,11 +813,11 @@ class SGPanel(Panel):
                                                 [c.id for c in chars], momentum=s["momentum"], refill=s["refill"])
         names = ", ".join(c.sheet.roll_name for c in chars) or "nobody yet"
         word = "Practice session" if s["kind"] == "practice" else "Session"
-        parts = [f"🎬 {word} started. Momentum {session.momentum}. Cast: {names}.",
-                 "Inspiration refilled." if s["refill"] else "Inspiration kept where it was."]
+        lines = [f"## 🎬 {word} started", f"• Momentum: {session.momentum}", f"• Cast: {names}",
+                 "• Inspiration refilled" if s["refill"] else "• Inspiration kept where it was"]
         if s["kind"] == "practice":
-            parts.append("Inspiration, injuries, and other changes stay in this thread.")
-        await public(interaction, " ".join(parts))
+            lines.append("• Inspiration, injuries, and other changes stay in this thread")
+        await public(interaction, "\n".join(lines))
         await update_pin(ctx.bot, session)
         await record(ctx, ctx.game, f"{word} started with Momentum {session.momentum}. Cast: {names}.")
         await self.go(interaction, "session", f"{word} started.")

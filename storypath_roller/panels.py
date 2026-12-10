@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import discord
 
-from . import animation, dice, momentum as M
+from . import animation, dice, momentum as M, render
 from .core import Ctx, UserError, context, post_roll, record, settle_vote, update_pin, voters_for
 from .db import Character
 from .sheet import ATTRIBUTES, SKILLS, SheetError, display, norm, parse_pool
@@ -125,18 +125,24 @@ async def post_request(ctx: Ctx, channel: discord.abc.Messageable, entries: list
         view.add_item(RequestButton(req_id, f"Roll for {char.sheet.roll_name}"))
         names.append(f"<@{char.owner_id}>" if char.owner_id else char.sheet.roll_name)
         pools.append(pool)
-    shown = pools[0] if len(set(pools)) == 1 else " / ".join(f"{c.sheet.roll_name}: {p}" for (c, _), p in zip(entries, pools))
-    parts = [f"🎲 Roll request: **{shown}**"]
+    same = len(set(pools)) == 1
+    lines = [f"## 🎲 Roll {pools[0]}" if same else "## 🎲 Roll request"]
+    if not same:
+        lines += [f"{c.sheet.roll_name}: {p}" for (c, _), p in zip(entries, pools)]
+    terms = []
     if opposed:
-        parts.append(f"opposed by {opposed[0]}")
-    elif not hidden:
-        parts.append(f"Difficulty {difficulty}")
+        terms.append(f"Opposed by {opposed[0]}")
+    elif hidden:
+        terms.append("Difficulty hidden")
+    else:
+        terms.append(f"Difficulty {difficulty}")
     if complication:
-        parts.append(f"Complication +{complication}")
-    text = ", ".join(parts) + "."
+        terms.append(f"Complication +{complication}")
+    lines.append(" · ".join(terms))
     if note:
-        text += f"\n*{note}*"
-    text += "\n" + " ".join(names)
+        lines.append(f"*{note}*")
+    lines.append(" ".join(names))
+    text = "\n".join(lines)
     if send is not None:
         await send(text, view=view)
     else:
@@ -457,8 +463,9 @@ def initiative(sheet) -> tuple[int, int, str, list[list[int]]]:
     return dice.count_successes(chains, sheet.target), pool, f"{label} {dice.format_chains(chains)}", chains
 
 
-def roll_initiative(cast, npcs, one_offs) -> tuple[str, list[tuple[str, list[list[int]], int]]]:
-    """Roll for everyone. Returns the post's text, and each roller's dice for the animation, in rolled order."""
+def roll_initiative(cast, npcs, one_offs):
+    """Roll for everyone. Returns the post's text, each roller's dice for the animation in rolled order, and
+    small lines with each roller's dice, for a post without the animation."""
     entries, drawn = [], []
     for c in list(cast) + list(npcs):
         ticks, pool, detail, chains = initiative(c.sheet)
@@ -469,8 +476,10 @@ def roll_initiative(cast, npcs, one_offs) -> tuple[str, list[tuple[str, list[lis
         entries.append((dice.count_successes(chains), size, name, dice.format_chains(chains)))
         drawn.append((name, chains, 8))
     entries.sort(key=lambda e: (e[0], e[1]), reverse=True)  # ties go to the bigger pool (p. 101)
-    lines = [f"{i + 1}. **{name}** {ticks} ({detail})" for i, (ticks, pool, name, detail) in enumerate(entries)]
-    return "**Initiative**\n" + "\n".join(lines), drawn
+    lines = ["## Initiative"] + [f"**{ticks}** · {name}" for ticks, pool, name, detail in entries]
+    lines.append("-# Ties go to the bigger pool.")
+    dice_lines = ["-# " + f"{name}: {detail}" for ticks, pool, name, detail in entries]
+    return "\n".join(lines), drawn, dice_lines
 
 
 async def initiative_file(game, drawn) -> discord.File | None:
@@ -545,10 +554,12 @@ class InitiativePanel(Panel):
         npcs = [c for c in self.npcs if c.id in self.npc_ids]
         if not self.cast and not npcs and not self.one_offs:
             raise UserError("Nobody to roll for. Add NPCs, or start a session with a cast.")
-        text, drawn = roll_initiative(self.cast, npcs, self.one_offs)
+        text, drawn, dice_lines = roll_initiative(self.cast, npcs, self.one_offs)
         await interaction.response.edit_message(content="Rolling initiative…", embed=None, view=None)
         file = await initiative_file(self.ctx.game, drawn)
         extra = {"file": file} if file else {}
+        if not file:
+            text += "\n" + "\n".join(dice_lines)
         await interaction.channel.send(text, allowed_mentions=discord.AllowedMentions.none(), **extra)
         self.stop()
         if self.back is not None:
@@ -572,8 +583,7 @@ async def start_spend_vote(ctx: Ctx, amount: int, reason: str, send) -> None:
     view = discord.ui.View(timeout=None)
     view.add_item(VoteButton(vote.id, "y"))
     view.add_item(VoteButton(vote.id, "n"))
-    mentions = " ".join(f"<@{v}>" for v in voters)
-    msg = await send(f"{ctx.user.mention} wants to spend {amount} Momentum: {reason}. {mentions}".strip(), view)
+    msg = await send(render.vote_text(vote), view)
     await ctx.store.set_vote_message(vote.id, msg.channel.id, msg.id)
     await update_pin(ctx.bot, session)
     await record(ctx, ctx.game, f"{ctx.user.display_name} asked to spend {amount} Momentum: {reason}.",

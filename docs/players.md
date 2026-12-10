@@ -59,8 +59,10 @@ The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 di
 ```
 🎲 Mara · Presence + Persuasion · 6 dice
 "Talking the bouncer down"
+Competent success
+2 successes + 1 Enhancement = 3 vs Difficulty 2
+• 1 extra success to spend
 Dice: [10→7] [9] [7] [5] [3] [1]
-Result: 2 + 1 Enhancement = 3 vs Difficulty 2. Competent success, 1 extra to spend
 Momentum 4/12
 ```
 
@@ -68,7 +70,7 @@ Above the result, an animation shows the dice tumbling and landing. Successes gl
 
 When it's done, a die that exploded keeps a faint burst behind it, each bonus die has a small starburst, and a bracket joins each die to the bonus dice it set off. The SG can turn the animation off for the game. To watch it again, click the picture to open it full size.
 
-A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted roll. Each result also posts as one plain line of text, so session-recap bots that import the thread pick it up. In a practice session, both are labeled practice.
+The result comes first, as a heading, with the math under it and anything extra, like successes left to spend, as a short list. A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted roll. Each result also posts as one plain line of text, so session-recap bots that import the thread pick it up. In a practice session, both are labeled practice.
 
 ## Spending Momentum
 

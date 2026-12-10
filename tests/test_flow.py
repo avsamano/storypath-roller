@@ -194,7 +194,7 @@ async def test_consolation_gets_sg_button_and_can_be_undone(world, monkeypatch):
 
     row = await world.store._one("SELECT * FROM rolls ORDER BY id DESC LIMIT 1")
     text, can_undo = ui.sg_roll_details(row)
-    assert can_undo and "1 Momentum as Consolation" in text
+    assert can_undo and "+1 Momentum to the pool as Consolation" in text
 
     monkeypatch.setattr(ui, "is_sg", lambda user, channel: True)
     edits = []

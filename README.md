@@ -22,8 +22,10 @@ The first release covers Talents.
 ```
 🎲 Mara · Presence + Persuasion · 6 dice
 "Talking the bouncer down"
+Competent success
+2 successes + 1 Enhancement = 3 vs Difficulty 2
+• 1 extra success to spend
 Dice: [10→7] [9] [7] [5] [3] [1]
-Result: 2 + 1 Enhancement = 3 vs Difficulty 2. Competent success, 1 extra to spend
 Momentum 4/12
 ```
 

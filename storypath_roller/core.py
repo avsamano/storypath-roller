@@ -403,12 +403,10 @@ async def settle_vote(bot: "RollerBot", vote_id: int, status: str, note: str = "
     elif vote.channel_id and vote.message_id:
         channel = bot.get_channel(vote.channel_id)
         if channel:
-            word = "approved" if status == "passed" else "rejected"
             try:
                 await channel.get_partial_message(vote.message_id).edit(
-                    content=f"Momentum spend {word}: {vote.amount} for {vote.reason}." + (f" ({note})" if note else ""),
-                    view=None,
-                )
+                    content=render.vote_text(vote, status, note), view=None,
+                    allowed_mentions=discord.AllowedMentions.none())
             except discord.HTTPException:
                 pass
     await update_pin(bot, session)

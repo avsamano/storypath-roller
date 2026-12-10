@@ -208,3 +208,20 @@ def test_template_message_has_prompt_and_file():
     text, file = home.template_message()
     assert home.AI_PROMPT in text and home.WIKI_URL in text
     assert file.filename == "character-template.yaml"
+
+
+def test_vote_text_lists_who_is_left():
+    vote = SimpleNamespace(amount=2, reason="Fast Talk", requester_id=1, voters=[2, 3], ballots={"2": True},
+                           deadline=1_900_000_000, missing=lambda: [3])
+    text = render.vote_text(vote)
+    assert text.startswith("## Spend 2 Momentum?") and "Approved: <@2>" in text and "Waiting on: <@3>" in text
+    assert render.vote_text(vote, "rejected", "Mara rejected").startswith("## Momentum spend rejected")
+
+
+def test_result_card_leads_with_the_result():
+    spec = dice.RollSpec(label="Might + Athletics", pool=3, difficulty=2)
+    payload = {"result": dice.RollResult(spec, [[1], [3], [5]]).to_dict(), "momentum_status": None, "consolation": 2}
+    plain, embed = render.roll_message("Rafa", payload, practice=False, momentum_footer=None)
+    assert embed.description.startswith("## Botch")
+    assert "• +2 Momentum to the pool" in embed.description
+    assert plain.startswith("Rafa: Botch")

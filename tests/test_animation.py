@@ -81,7 +81,7 @@ def test_initiative_rows_sort_into_tick_order():
 def test_roll_initiative_returns_dice_for_drawing():
     from storypath_roller import panels
 
-    text, drawn = panels.roll_initiative([], [], [("Thug", 4), ("Boss", 6)])
-    assert text.startswith("**Initiative**")
+    text, drawn, dice_lines = panels.roll_initiative([], [], [("Thug", 4), ("Boss", 6)])
+    assert text.startswith("## Initiative") and len(dice_lines) == 2
     assert [name for name, _, _ in drawn] == ["Thug", "Boss"]
     assert sum(len(c) for c in drawn[0][1]) >= 4

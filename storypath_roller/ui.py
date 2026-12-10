@@ -582,6 +582,15 @@ class VoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:vote:(
             raise UserError("Only players in this session vote on Momentum.")
         vote = await bot.store.cast_ballot(vote.id, user.id, self.approve)
         await interaction.response.send_message("Vote recorded.", ephemeral=True)
+        if self.approve and vote.missing() and vote.roll_id is None and vote.message_id:
+            # Show who's approved and who's left on the vote's own post.
+            channel = bot.get_channel(vote.channel_id)
+            if channel:
+                try:
+                    await channel.get_partial_message(vote.message_id).edit(
+                        content=render.vote_text(vote), allowed_mentions=discord.AllowedMentions.none())
+                except discord.HTTPException:
+                    pass
         if not self.approve:
             await settle_vote(bot, vote.id, "rejected", note=f"{user.display_name} rejected")
         elif not vote.missing():
@@ -793,22 +802,8 @@ class SGRollButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:sgro
 def sg_roll_details(row) -> tuple[str, bool]:
     """The SG's private view of a roll. Returns the text and whether its Consolation can be undone."""
     payload = json.loads(row["payload"])
-    spec = payload["result"]["spec"]
-    lines = []
-    if spec.get("difficulty_hidden") or payload.get("opposed"):
-        lines.append(render.sg_outcome_line(row["actor"], payload))
-    if payload.get("opposed"):
-        o = payload["opposed"]
-        lines.append(f"{o['name']} rolled {o['pool']} dice: {dice.format_chains(o['dice'], 8)}, "
-                     f"{o['successes']} success{'es' if o['successes'] != 1 else ''}.")
-    can_undo = False
-    if payload.get("consolation"):
-        if payload.get("consolation_undone"):
-            lines.append("This roll's Consolation was undone.")
-        else:
-            lines.append(f"This roll added {payload['consolation']} Momentum as Consolation.")
-            can_undo = True
-    return "\n".join(lines) or "Nothing hidden on this roll.", can_undo
+    can_undo = bool(payload.get("consolation")) and not payload.get("consolation_undone")
+    return f"**{row['actor']}**\n" + render.sg_details(payload), can_undo
 
 
 class ConsolationUndo(discord.ui.Button):
