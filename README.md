@@ -6,13 +6,14 @@ The first release covers Talents.
 
 ## Features
 
-- A click-through roll panel that builds your pool from your sheet, plus a typed shortcut
+- Four commands, each opening a private click-through panel: `/roll`, `/character`, `/sg`, and `/help`
+- A roll panel that builds your pool from your sheet
 - Animated dice that tumble and land on each roll, with exploding 10s and amber Momentum dice
 - Rolls by the book, with 10-again, target numbers by tier, Enhancement only on a success, and the degree of success
 - Character sheets loaded from a simple template file, with secret items hidden from other players
 - A group Momentum pool per session, with a vote on every spend that never holds up the dice
-- Inspiration, Gifts, and injuries that show up only when they matter
-- Panels for the Storyguide's roll requests, NPC and secret rolls, and initiative, with hidden Difficulty and opposed rolls
+- A character panel with Inspiration, Gifts, injuries, and Momentum at a glance, plus guided sheet import with an AI prompt
+- A Storyguide panel for sessions, roll requests, NPC and secret rolls, initiative, Momentum, and players, with hidden Difficulty and opposed rolls
 - Player and character statuses for away, retired, dead, and NPC characters
 - Practice sessions that never change the real characters, and a roll history nobody can edit
 
@@ -32,9 +33,9 @@ Momentum 4/12
 2. Run the `avsamano/storypath-roller` image from Docker Hub with `DISCORD_TOKEN` set to that token and a folder mapped to `/data`. [Installing and Hosting](https://github.com/avsamano/storypath-roller/wiki/Installing-and-Hosting) covers Docker apps, Compose, and the command line.
 3. Invite the bot and give it permissions in your campaign channels.
 4. In each campaign channel's own permissions, allow Manage Threads for that campaign's Storyguide.
-5. The Storyguide runs `/game setup` in the campaign channel.
-6. Each player fills in the [character template](https://github.com/avsamano/storypath-roller/wiki/Character-Template) and loads it with `/sheet import`.
-7. The Storyguide runs `/session start` in a thread, and players type `/roll`.
+5. The Storyguide runs `/sg` in the campaign channel and presses Set Up Game.
+6. Each player runs `/character`, gets the [character template](https://github.com/avsamano/storypath-roller/wiki/Character-Template), and imports it.
+7. The Storyguide starts a session from `/sg` in a thread, and players type `/roll`.
 
 ## Documentation
 

@@ -22,9 +22,9 @@ Each campaign lives in its own channel, and the bot keeps a separate game for ea
 
 ## Character Ownership
 
-- A character belongs to the account that imported it. An SG can import for someone else with the owner option, as in `/sheet import owner: @Mara`.
+- A character belongs to the account that imported it. An SG can import for someone else from `/sg` → Players → Import Sheet.
 - Ownership follows the account ID, so changing a username or nickname breaks nothing.
-- The SG can move a character to a different owner with `/roster owner`. The character keeps its sheet, resources, and history.
+- The SG can move a character to a different owner from `/sg` → Players. The character keeps its sheet, resources, and history.
 - Characters an SG imports without naming an owner are NPCs. They don't count toward Momentum and don't vote.
 
 ## Who Can Do What
@@ -38,10 +38,10 @@ Each campaign lives in its own channel, and the bot keeps a separate game for ea
 | Change Momentum or Inspiration directly | No | Yes |
 | Change a status | Their own away and back | Any |
 | Start and end sessions | No | Yes |
-| See secret items, hidden results, and `/log` | Their own secret items | Everything |
+| See secret items, hidden results, and the game's history | Their own secret items | Everything |
 
 ## Setting Up a Campaign
 
 1. In the campaign channel's settings, open Permissions, add the SG as a member or through a role, and allow Manage Threads.
-2. The SG runs `/game setup` in the channel.
-3. Players import their characters with `/sheet import`.
+2. The SG runs `/sg` in the channel and presses Set Up Game.
+3. Players import their characters with `/character`.

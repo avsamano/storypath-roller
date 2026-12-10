@@ -13,10 +13,9 @@ These features are planned for after the first release. Suggestions are welcome,
 | Attacks | Pick a weapon, roll against Defense, and offer that attack's Stunts | p. 103 |
 | Status Conditions and Fields | Track Conditions on characters and Fields on a scene, with their Momentum | p. 73, 107 |
 | Scale | Add Enhancement or Difficulty from a Scale difference | p. 74 |
-| Path connection uses | Track how often each connection gets called on per session, and clear it on `/session reset` | p. 40 |
+| Path connection uses | Track how often each connection gets called on per session, and clear it on a session reset | p. 40 |
 | Wealth spending | Lower Wealth for the session after a big purchase | p. 62 |
 | Experience | Track experience earned and spent | p. 39 |
-| Sheet edit panel | A click-through panel for sheet changes, in place of the typed `/sheet edit` | |
 | Opposed rolls between characters | Let a request set two player characters against each other | p. 72 |
 | Official sheet import | Read the official fillable character sheet PDF directly | |
 | Psion and Nova support | Psi points, Modes, and other tiers' resources | |

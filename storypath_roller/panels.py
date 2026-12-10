@@ -9,23 +9,17 @@ from . import dice, momentum as M
 from .core import Ctx, UserError, context, post_roll, record, settle_vote, update_pin, voters_for
 from .db import Character
 from .sheet import ATTRIBUTES, SKILLS, SheetError, display, norm, parse_pool
-from .ui import PANEL_TIMEOUT, PanelState, RequestButton, VoteButton, guarded, say
+from .ui import HostedView, PanelHost, PanelState, RequestButton, VoteButton, guarded
 
 PATH_TYPES = ["origin", "role", "society"]
 
 
-class Panel(discord.ui.View):
-    """A private panel that only the person who opened it can use."""
+class Panel(HostedView):
+    """A private panel screen that only the person who opened it can use."""
 
-    def __init__(self, ctx: Ctx):
-        super().__init__(timeout=PANEL_TIMEOUT)
+    def __init__(self, ctx: Ctx, host: PanelHost | None = None, back=None):
+        super().__init__(ctx.user.id, host, back)
         self.ctx = ctx
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.ctx.user.id:
-            await say(interaction, "This panel belongs to someone else.")
-            return False
-        return True
 
     def embed(self) -> discord.Embed:
         raise NotImplementedError
@@ -35,7 +29,28 @@ class Panel(discord.ui.View):
 
     async def refresh(self, interaction: discord.Interaction) -> None:
         self.rebuild()
-        await interaction.response.edit_message(content=None, embed=self.embed(), view=self)
+        await interaction.response.edit_message(content=None, embed=self.embed(), view=self, attachments=[])
+
+    async def close(self, interaction: discord.Interaction, text: str) -> None:
+        """Finish: go back to the screen this came from with a note, or end the panel with text."""
+        self.stop()
+        if self.back is not None:
+            await self.back(interaction, text)
+        else:
+            await interaction.response.edit_message(content=text, embed=None, view=None, attachments=[])
+
+    def cancel_button(self, row: int) -> "Button":
+        if self.back is not None:
+            return Button("◂ Back", lambda i: self.close(i, None), row, style=discord.ButtonStyle.primary)
+        return Button("Cancel", lambda i: self.close(i, "Cancelled."), row, style=discord.ButtonStyle.danger)
+
+
+async def show(interaction: discord.Interaction, view: Panel, host: PanelHost | None) -> None:
+    """Show a panel screen in a new private message, or in place of the current screen."""
+    if host is not None:
+        await interaction.response.edit_message(content=None, embed=view.embed(), view=view, attachments=[])
+    else:
+        await interaction.response.send_message(embed=view.embed(), view=view, ephemeral=True)
 
 
 class Button(discord.ui.Button):
@@ -141,8 +156,8 @@ class RequestState:
 
 
 class RequestPanel(Panel):
-    def __init__(self, ctx: Ctx, roster: list[Character]):
-        super().__init__(ctx)
+    def __init__(self, ctx: Ctx, roster: list[Character], host: PanelHost | None = None, back=None):
+        super().__init__(ctx, host, back)
         self.roster = roster[:25]
         self.npcs = [c for c in roster if c.status == "npc"][:25]
         self.state = RequestState(char_ids=[c.id for c in roster if c.status == "active"][:25])
@@ -203,6 +218,9 @@ class RequestPanel(Panel):
         if s.page == "opposed":
             self._opposed_page()
             return
+        if s.page == "options":
+            self._options_page()
+            return
         options = [discord.SelectOption(label=f"{c.sheet.roll_name}"[:100], value=str(c.id),
                                         description=("NPC" if c.status == "npc" else c.status.title())[:100],
                                         default=c.id in s.char_ids)
@@ -221,18 +239,24 @@ class RequestPanel(Panel):
         skills = [(display(k), k) for k in SKILLS] + [(f"{t.title()} Path (each their own)", f"pathtype:{t}")
                                                      for t in PATH_TYPES]
         self.add_item(_select("Skill or Path", skills, s.skill, 2, lambda i, v: self._set(i, "skill", v)))
+        self.add_item(Button("Send", self._send, 3, style=discord.ButtonStyle.success))
+        self.add_item(Button("Options ▸", self._to_options, 3, style=discord.ButtonStyle.primary))
+        self.add_item(self.cancel_button(3))
+
+    def _options_page(self) -> None:
+        s = self.state
         locked = s.opposed is not None
-        self.add_item(Button("Diff −", lambda i: self._step(i, "difficulty", -1, 0, 20), 3, disabled=locked))
-        self.add_item(Button("Diff +", lambda i: self._step(i, "difficulty", 1, 0, 20), 3, disabled=locked))
-        self.add_item(Button("Comp −", lambda i: self._step(i, "complication", -1, 0, 10), 3))
-        self.add_item(Button("Comp +", lambda i: self._step(i, "complication", 1, 0, 10), 3))
-        self.add_item(Button(("✓ " if s.hidden else "") + "Hidden", self._toggle_hidden, 3,
+        self.add_item(Button("Diff −", lambda i: self._step(i, "difficulty", -1, 0, 20), 0, disabled=locked))
+        self.add_item(Button("Diff +", lambda i: self._step(i, "difficulty", 1, 0, 20), 0, disabled=locked))
+        self.add_item(Button(("✓ " if s.hidden else "") + "Hidden", self._toggle_hidden, 0,
                              style=discord.ButtonStyle.primary if s.hidden else discord.ButtonStyle.secondary,
                              disabled=locked))
-        self.add_item(Button("Opposed ▸" if not s.opposed else "Opposition ▸", self._to_opposed, 4))
-        self.add_item(Button("Note", self._note, 4))
-        self.add_item(Button("Send", self._send, 4, style=discord.ButtonStyle.success))
-        self.add_item(Button("Cancel", self._cancel, 4, style=discord.ButtonStyle.danger))
+        self.add_item(Button("Comp −", lambda i: self._step(i, "complication", -1, 0, 10), 1))
+        self.add_item(Button("Comp +", lambda i: self._step(i, "complication", 1, 0, 10), 1))
+        self.add_item(Button("Note", self._note, 1))
+        self.add_item(Button("Opposed ▸" if not s.opposed else "Opposition ▸", self._to_opposed, 2))
+        self.add_item(Button("Send", self._send, 3, style=discord.ButtonStyle.success))
+        self.add_item(Button("◂ Back", self._to_main, 3, style=discord.ButtonStyle.primary))
 
     def _opposed_page(self) -> None:
         s = self.state
@@ -251,7 +275,7 @@ class RequestPanel(Panel):
                              disabled=self.npc_pool() is None))
         self.add_item(Button("One-off NPC", self._one_off, 3))
         self.add_item(Button("No opposition", self._clear_opposed, 3, disabled=s.opposed is None))
-        self.add_item(Button("◂ Back", self._to_main, 4, style=discord.ButtonStyle.primary))
+        self.add_item(Button("◂ Back", self._to_options, 4, style=discord.ButtonStyle.primary))
 
     async def _set(self, interaction, attr, value):
         setattr(self.state, attr, value)
@@ -269,6 +293,10 @@ class RequestPanel(Panel):
         self.state.page = "opposed"
         await self.refresh(interaction)
 
+    async def _to_options(self, interaction):
+        self.state.page = "options"
+        await self.refresh(interaction)
+
     async def _to_main(self, interaction):
         self.state.page = "main"
         await self.refresh(interaction)
@@ -282,7 +310,7 @@ class RequestPanel(Panel):
         if pool is None:
             raise UserError("Pick an NPC, an Attribute, and a Skill.")
         self.state.opposed = pool
-        self.state.page = "main"
+        self.state.page = "options"
         await self.refresh(interaction)
 
     async def _clear_opposed(self, interaction):
@@ -292,7 +320,7 @@ class RequestPanel(Panel):
     async def _one_off(self, interaction):
         async def done(inter, values):
             self.state.opposed = (values["name"] or "Opposition", _dice_number(values["pool"], "The opposition"))
-            self.state.page = "main"
+            self.state.page = "options"
             await self.refresh(inter)
         default = self.state.opposed
         await interaction.response.send_modal(TextModal("One-off opposition", [
@@ -313,12 +341,7 @@ class RequestPanel(Panel):
         ctx = await context(interaction)
         await post_request(ctx, interaction.channel, entries, difficulty=s.difficulty, complication=s.complication,
                            hidden=s.hidden, note=s.note, opposed=s.opposed)
-        self.stop()
-        await interaction.response.edit_message(content="Request sent.", embed=None, view=None)
-
-    async def _cancel(self, interaction):
-        self.stop()
-        await interaction.response.edit_message(content="Request cancelled.", embed=None, view=None)
+        await self.close(interaction, "Request sent.")
 
 
 def _select(placeholder: str, options: list[tuple[str, str]], current: str | None, row: int, on_pick,
@@ -334,20 +357,20 @@ def _select(placeholder: str, options: list[tuple[str, str]], current: str | Non
     return sel
 
 
-async def open_request_panel(interaction: discord.Interaction, ctx: Ctx) -> None:
+async def open_request_panel(interaction: discord.Interaction, ctx: Ctx, host: PanelHost | None = None,
+                             back=None) -> None:
     roster = await ctx.store.characters(ctx.game.channel_id, ["active", "npc"])
     if not roster:
-        raise UserError("There are no characters yet. Import some with /sheet import.")
+        raise UserError("There are no characters yet. Players import theirs with /character.")
     roster.sort(key=lambda c: (c.status != "active", c.sheet.roll_name))
-    panel = RequestPanel(ctx, roster)
-    await interaction.response.send_message(embed=panel.embed(), view=panel, ephemeral=True)
+    await show(interaction, RequestPanel(ctx, roster, host, back), host)
 
 
 # SG rolls: pick any character, or a one-off NPC
 
 class SGRollPicker(Panel):
-    def __init__(self, ctx: Ctx, roster: list[Character]):
-        super().__init__(ctx)
+    def __init__(self, ctx: Ctx, roster: list[Character], host: PanelHost | None = None, back=None):
+        super().__init__(ctx, host, back)
         self.roster = roster[:25]
         self.secret = False
         self.rebuild()
@@ -368,7 +391,7 @@ class SGRollPicker(Panel):
         self.add_item(Button("One-off NPC", self._one_off, 1, style=discord.ButtonStyle.primary))
         self.add_item(Button(("✓ " if self.secret else "") + "Secret", self._toggle, 1,
                              style=discord.ButtonStyle.primary if self.secret else discord.ButtonStyle.secondary))
-        self.add_item(Button("Cancel", self._cancel, 1, style=discord.ButtonStyle.danger))
+        self.add_item(self.cancel_button(1))
 
     async def _toggle(self, interaction):
         self.secret = not self.secret
@@ -380,8 +403,8 @@ class SGRollPicker(Panel):
         ctx = await context(interaction)
         char = await ctx.store.get_character(int(value))
         res = await ctx.store.resources(char, ctx.session)
-        self.stop()
-        panel = RollPanel(ctx, char, res, PanelState(char_id=char.id, secret=self.secret))
+        panel = self.take_over(RollPanel(ctx, char, res, PanelState(char_id=char.id, secret=self.secret),
+                                         back=self.back))
         await interaction.response.edit_message(content=None, embed=panel.embed(), view=panel)
 
     async def _one_off(self, interaction):
@@ -401,8 +424,10 @@ class SGRollPicker(Panel):
             if shown:
                 await inter.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1],
                                                    attachments=[shown[2]] if shown[2] else [])
+            elif self.back is not None:
+                await self.back(inter, "Rolled.")
             else:
-                await inter.edit_original_response(content="Rolled.")
+                await inter.edit_original_response(content="Rolled. Run the command again for another.")
         await interaction.response.send_modal(TextModal("One-off NPC roll", [
             ("name", "Name", "", True, 60),
             ("pool", "Dice pool", "", True, 2),
@@ -410,28 +435,55 @@ class SGRollPicker(Panel):
             ("note", "Note", "", False, 200),
         ], done))
 
-    async def _cancel(self, interaction):
-        self.stop()
-        await interaction.response.edit_message(content="Cancelled.", embed=None, view=None)
-
-
-async def open_sg_roll_picker(interaction: discord.Interaction, ctx: Ctx) -> None:
+async def open_sg_roll_picker(interaction: discord.Interaction, ctx: Ctx, host: PanelHost | None = None,
+                              back=None) -> None:
     roster = await ctx.store.characters(ctx.game.channel_id, ["npc", "active"])
     roster.sort(key=lambda c: (c.status != "npc", c.sheet.roll_name))
-    picker = SGRollPicker(ctx, roster)
-    await interaction.response.send_message(embed=picker.embed(), view=picker, ephemeral=True)
+    await show(interaction, SGRollPicker(ctx, roster, host, back), host)
 
 
 # Initiative
 
+def initiative(sheet) -> tuple[int, int, str]:
+    """The lower of Athletics + Cunning or Empathy + Dexterity (p. 101). Returns (ticks, pool, detail)."""
+    a = sheet.skills["athletics"] + sheet.attributes["cunning"]
+    b = sheet.skills["empathy"] + sheet.attributes["dexterity"]
+    pool, label = (a, "Athletics + Cunning") if a <= b else (b, "Empathy + Dexterity")
+    chains = dice.roll_pool(pool)
+    return dice.count_successes(chains, sheet.target), pool, f"{label} {dice.format_chains(chains)}"
+
+
+def initiative_text(cast, npcs, one_offs) -> str:
+    entries = []
+    for c in list(cast) + list(npcs):
+        ticks, pool, detail = initiative(c.sheet)
+        entries.append((ticks, pool, c.sheet.roll_name, detail))
+    for name, size in one_offs:
+        chains = dice.roll_pool(size)
+        entries.append((dice.count_successes(chains), size, name, dice.format_chains(chains)))
+    entries.sort(key=lambda e: (e[0], e[1]), reverse=True)  # ties go to the bigger pool (p. 101)
+    lines = [f"{i + 1}. **{name}** {ticks} ({detail})" for i, (ticks, pool, name, detail) in enumerate(entries)]
+    return "**Initiative**\n" + "\n".join(lines)
+
+
+async def open_initiative_panel(interaction: discord.Interaction, ctx: Ctx, host: PanelHost | None = None,
+                                back=None) -> None:
+    session = ctx.session
+    if session is None:
+        raise UserError("Initiative needs a session in this thread.")
+    cast = [c for c in await ctx.store.cast(session) if c.status in ("active", "npc")]
+    npcs = [c for c in await ctx.store.characters(ctx.game.channel_id, ["npc"]) if c.id not in session.cast_ids]
+    await show(interaction, InitiativePanel(ctx, cast, npcs, host, back), host)
+
+
 class InitiativePanel(Panel):
-    def __init__(self, ctx: Ctx, cast: list[Character], npcs: list[Character], roll_all):
-        super().__init__(ctx)
+    def __init__(self, ctx: Ctx, cast: list[Character], npcs: list[Character], host: PanelHost | None = None,
+                 back=None):
+        super().__init__(ctx, host, back)
         self.cast = cast
         self.npcs = npcs[:25]
         self.npc_ids: list[int] = []
         self.one_offs: list[tuple[str, int]] = []
-        self.roll_all = roll_all
         self.rebuild()
 
     def embed(self) -> discord.Embed:
@@ -454,10 +506,10 @@ class InitiativePanel(Panel):
                 await self.refresh(interaction)
             sel.callback = pick
             self.add_item(sel)
-        self.add_item(Button("Add one-off NPC", self._add, 1))
-        self.add_item(Button("Clear one-offs", self._clear, 1, disabled=not self.one_offs))
-        self.add_item(Button("Roll initiative", self._roll, 1, style=discord.ButtonStyle.success))
-        self.add_item(Button("Cancel", self._cancel, 1, style=discord.ButtonStyle.danger))
+        self.add_item(Button("Add NPC", self._add, 1))
+        self.add_item(Button("Clear NPCs", self._clear, 1, disabled=not self.one_offs))
+        self.add_item(Button("Roll", self._roll, 2, style=discord.ButtonStyle.success))
+        self.add_item(self.cancel_button(2))
 
     async def _add(self, interaction):
         async def done(inter, values):
@@ -472,14 +524,9 @@ class InitiativePanel(Panel):
 
     async def _roll(self, interaction):
         npcs = [c for c in self.npcs if c.id in self.npc_ids]
-        text = self.roll_all(self.cast, npcs, self.one_offs)
-        self.stop()
-        await interaction.response.edit_message(content="Rolled.", embed=None, view=None)
+        text = initiative_text(self.cast, npcs, self.one_offs)
         await interaction.channel.send(text, allowed_mentions=discord.AllowedMentions.none())
-
-    async def _cancel(self, interaction):
-        self.stop()
-        await interaction.response.edit_message(content="Cancelled.", embed=None, view=None)
+        await self.close(interaction, "Initiative rolled.")
 
 
 # Momentum spends
@@ -508,8 +555,8 @@ async def start_spend_vote(ctx: Ctx, amount: int, reason: str, send) -> None:
 
 
 class SpendPanel(Panel):
-    def __init__(self, ctx: Ctx, char: Character | None):
-        super().__init__(ctx)
+    def __init__(self, ctx: Ctx, char: Character | None, host: PanelHost | None = None, back=None):
+        super().__init__(ctx, host, back)
         self.char = char
         self.tricks = (char.sheet.skill_tricks if char else [])[:25]
         self.trick: str | None = None
@@ -543,9 +590,9 @@ class SpendPanel(Panel):
         self.add_item(Button("−", lambda i: self._step(i, -1), 1, disabled=self.amount <= 1))
         self.add_item(Button("+", lambda i: self._step(i, 1), 1, disabled=self.amount >= self.limit()))
         self.add_item(Button("Reason", self._reason, 1))
-        self.add_item(Button("Start vote", self._start, 1, style=discord.ButtonStyle.success,
+        self.add_item(Button("Start vote", self._start, 2, style=discord.ButtonStyle.success,
                              disabled=not self.final_reason() or self.limit() < 1))
-        self.add_item(Button("Cancel", self._cancel, 1, style=discord.ButtonStyle.danger))
+        self.add_item(self.cancel_button(2))
 
     async def _pick_trick(self, interaction, value):
         self.trick = value
@@ -573,9 +620,4 @@ class SpendPanel(Panel):
         async def send(text, view):
             return await interaction.channel.send(text, view=view, allowed_mentions=discord.AllowedMentions(users=True))
         await start_spend_vote(ctx, self.amount, self.final_reason(), send)
-        self.stop()
-        await interaction.response.edit_message(content="Vote started.", embed=None, view=None)
-
-    async def _cancel(self, interaction):
-        self.stop()
-        await interaction.response.edit_message(content="Cancelled.", embed=None, view=None)
+        await self.close(interaction, "Vote started.")

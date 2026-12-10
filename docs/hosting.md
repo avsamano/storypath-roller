@@ -35,7 +35,7 @@ The published image runs on both Intel/AMD and ARM machines.
 | Attach Files | Sending sheet templates and exports |
 | Read Message History | Updating its own earlier posts |
 | Pin Messages | Pinning the Momentum tracker in each session thread |
-| Manage Threads | The **Archive thread** button at `/session end`. Optional |
+| Manage Threads | The **Archive thread** button when a session ends. Optional |
 
 Instead of the generator, you can build the URL yourself. Replace `APP_ID` with the **Application ID** from the **General Information** page:
 
@@ -98,7 +98,7 @@ The image lists `DISCORD_TOKEN`, `TZ`, `PUID`, and `PGID`, so Docker apps that r
 ## Server Permissions
 
 1. Give the bot View Channels, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Read Message History, and Pin Messages in each campaign channel and its threads.
-2. Give the Storyguide Manage Threads in the campaign channel's own permissions, then have them run `/game setup` in the campaign channel.
+2. Give the Storyguide Manage Threads in the campaign channel's own permissions, then have them run `/sg` in the campaign channel and press Set Up Game.
 
 One copy of the bot can run any number of campaigns in the same server, each in its own channel with its own SG. The bot also needs Manage Threads if the SG wants its Archive button to work.
 

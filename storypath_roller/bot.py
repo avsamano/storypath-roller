@@ -15,11 +15,7 @@ from .ui import DYNAMIC_ITEMS
 
 log = logging.getLogger(__name__)
 
-EXTENSIONS = [
-    "storypath_roller.commands.setup",
-    "storypath_roller.commands.play",
-    "storypath_roller.commands.session",
-]
+EXTENSIONS = ["storypath_roller.commands.main"]
 
 
 class RollerBot(commands.Bot):
@@ -106,7 +102,7 @@ class RollerBot(commands.Bot):
 
     async def _away_reminder(self, game, char) -> None:
         text = (f"{char.name} was due back today ({char.away_until}). "
-                "Their player can use /status back, or the SG can use /roster set.")
+                "Their player can mark them back in /character, or the SG in /sg Players.")
         await record(self, game, text, character_id=char.id)
         campaign = self.get_channel(game.channel_id)
         if campaign is None:

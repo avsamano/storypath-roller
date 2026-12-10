@@ -18,7 +18,60 @@ from .permissions import is_sg
 from .sheet import ATTRIBUTES, FACETS, SKILLS, display, norm
 
 log = logging.getLogger(__name__)
-PANEL_TIMEOUT = 15 * 60
+# Discord lets a bot edit a private message for 15 minutes after each click, so panels close a little sooner.
+PANEL_TIMEOUT = 14 * 60
+EXPIRED = "This panel closed after 14 minutes without a click. Run the command again for a fresh one."
+
+
+class PanelHost:
+    """One private panel message, shared by every screen shown in it."""
+
+    def __init__(self, owner_id: int):
+        self.owner_id = owner_id
+        self.latest: discord.Interaction | None = None
+        self.active: discord.ui.View | None = None
+        self.views: list[discord.ui.View] = []  # every screen shown here, so a screen to go back to stays alive
+
+
+class HostedView(discord.ui.View):
+    """A screen inside a private panel. Only its owner can click it, and it says so when it expires.
+
+    back, when set, is a coroutine taking the interaction that returns to the screen this one came from.
+    """
+
+    def __init__(self, owner_id: int, host: PanelHost | None = None, back=None):
+        super().__init__(timeout=PANEL_TIMEOUT)
+        self.host = host or PanelHost(owner_id)
+        self.host.active = self
+        self.host.views.append(self)
+        self.back = back
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.host.owner_id:
+            await say(interaction, "This panel belongs to someone else. Run the command to open your own.")
+            return False
+        self.host.latest = interaction
+        for view in self.host.views:
+            if not view.is_finished():
+                view._refresh_timeout()
+        return True
+
+    def take_over(self, view: "HostedView") -> "HostedView":
+        """Hand this panel's message to another screen."""
+        view.host = self.host
+        self.host.active = view
+        if view not in self.host.views:
+            self.host.views.append(view)
+        self.stop()
+        return view
+
+    async def on_timeout(self) -> None:
+        if self.host.active is not self or self.host.latest is None:
+            return
+        try:
+            await self.host.latest.edit_original_response(content=EXPIRED, embed=None, view=None, attachments=[])
+        except discord.HTTPException:
+            pass
 
 
 async def say(interaction: discord.Interaction, text: str) -> None:
@@ -65,9 +118,10 @@ class PanelState:
     secret: bool = False  # SG only: the result goes only to the SG
 
 
-class RollPanel(discord.ui.View):
-    def __init__(self, ctx: Ctx, char: Character, res: Resources, state: PanelState):
-        super().__init__(timeout=PANEL_TIMEOUT)
+class RollPanel(HostedView):
+    def __init__(self, ctx: Ctx, char: Character, res: Resources, state: PanelState,
+                 host: PanelHost | None = None, back=None):
+        super().__init__(ctx.user.id, host, back)
         self.ctx = ctx
         self.char = char
         self.res = res
@@ -79,20 +133,21 @@ class RollPanel(discord.ui.View):
     def sheet(self):
         return self.char.sheet
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        return interaction.user.id == self.owner_id
-
     def max_momentum(self) -> int:
         return M.max_spend(self.ctx.session.momentum) if self.ctx.session else 0
 
     def spec(self) -> dice.RollSpec:
         s, sheet = self.state, self.sheet
-        if not s.attribute or not s.skill:
-            raise UserError("Pick an Attribute and a Skill first.")
-        pool = sheet.trait_value(s.attribute) + sheet.trait_value(s.skill) + s.dice
-        label = f"{trait_label(s.attribute, sheet)} + {trait_label(s.skill, sheet)}"
-        if s.dice:
-            label += f" {'+' if s.dice > 0 else '−'} {abs(s.dice)}"
+        if not s.attribute and not s.skill and s.dice > 0:
+            # A plain pool, for a roll that isn't built from the sheet.
+            pool, label = s.dice, f"{s.dice} dice"
+        elif not s.attribute or not s.skill:
+            raise UserError("Pick an Attribute and a Skill first. For plain dice, use Dice + on the More page.")
+        else:
+            pool = sheet.trait_value(s.attribute) + sheet.trait_value(s.skill) + s.dice
+            label = f"{trait_label(s.attribute, sheet)} + {trait_label(s.skill, sheet)}"
+            if s.dice:
+                label += f" {'+' if s.dice > 0 else '−'} {abs(s.dice)}"
         enh, notes = s.enh, []
         if s.enh:
             notes.append(f"+{s.enh}" if s.enh > 0 else str(s.enh))
@@ -143,16 +198,18 @@ class RollPanel(discord.ui.View):
                 lines.append("**Secret**: only you see the result")
             e.description = "\n".join(lines)
         except UserError:
-            e.description = "Pick an Attribute and a Skill, or a saved roll."
+            e.description = ("Pick an Attribute and a Skill, or a saved roll.\n"
+                             "For plain dice that aren't on your sheet, press More and use Dice +.")
         info = [f"Inspiration {self.res.inspiration}"]
         if self.ctx.session:
             info.append(f"Momentum pool {self.ctx.session.momentum}, spend up to {self.max_momentum()}")
         else:
             info.append("No session here, so no Momentum")
-        e.set_footer(text=" · ".join(info) + (" · More options on the next page" if s.page == "main" else ""))
+        e.set_footer(text=" · ".join(info))
         return e
 
     def rebuild(self) -> None:
+        # At most three buttons a row, so they're easy to tap on a phone.
         self.clear_items()
         s, sheet = self.state, self.sheet
         if s.page == "main":
@@ -163,36 +220,42 @@ class RollPanel(discord.ui.View):
             self.add_item(AttributeSelect(self, row))
             self.add_item(SkillSelect(self, row + 1))
             r = row + 2
-            self.add_item(Step(self, "enh", -1, "Enh −", r))
-            self.add_item(Step(self, "enh", +1, "Enh +", r))
-            self.add_item(Step(self, "momentum", -1, "Mom −", r, disabled=not self.ctx.session))
-            self.add_item(Step(self, "momentum", +1, "Mom +", r, disabled=not self.ctx.session or s.secret))
-            self.add_item(PageButton(self, "more", "More ▸", r))
-            self.add_actions(r + 1)
-        else:
+            self.add_item(RollButton(self, r))
+            self.add_item(PageButton(self, "bonuses", "Bonuses ▸", r))
+            self.add_item(PageButton(self, "adjust", "Adjust ▸", r))
+            if r + 1 <= 4:
+                self.add_item(NoteButton(self, r + 1))
+                self.add_item(CancelButton(self, r + 1))
+        elif s.page == "bonuses":
+            row = 0
             if sheet.bonuses:
-                self.add_item(BonusSelect(self, 0))
-            self.add_item(FacetSelect(self, 1))
-            self.add_item(Step(self, "dice", -1, "Dice −", 2))
-            self.add_item(Step(self, "dice", +1, "Dice +", 2))
+                self.add_item(BonusSelect(self, row))
+                row += 1
+            self.add_item(FacetSelect(self, row))
+            self.add_item(Step(self, "enh", -1, "Enh −", row + 1))
+            self.add_item(Step(self, "enh", +1, "Enh +", row + 1))
+            if len(sheet.bonuses) > 25:
+                self.add_item(BonusPageButton(self, row + 1))
+            self.add_item(RollButton(self, row + 2))
+            self.add_item(NoteButton(self, row + 2))
+            self.add_item(PageButton(self, "main", "◂ Back", row + 2))
+        else:
+            no_mom = not self.ctx.session or s.secret
+            self.add_item(Step(self, "momentum", -1, "Mom −", 0, disabled=no_mom))
+            self.add_item(Step(self, "momentum", +1, "Mom +", 0, disabled=no_mom))
+            self.add_item(AgainButton(self, 0))
+            self.add_item(Step(self, "dice", -1, "Dice −", 1))
+            self.add_item(Step(self, "dice", +1, "Dice +", 1))
+            if self.res.injuries:
+                self.add_item(InjuryToggle(self, 1))
             self.add_item(Step(self, "difficulty", -1, "Diff −", 2, disabled=s.locked))
             self.add_item(Step(self, "difficulty", +1, "Diff +", 2, disabled=s.locked))
-            self.add_item(AgainButton(self, 2))
+            if self.ctx.sg and not s.request_id:
+                self.add_item(SecretToggle(self, 2))
             self.add_item(Step(self, "complication", -1, "Comp −", 3, disabled=s.locked))
             self.add_item(Step(self, "complication", +1, "Comp +", 3, disabled=s.locked))
-            if self.res.injuries:
-                self.add_item(InjuryToggle(self, 3))
-            if len(sheet.bonuses) > 25:
-                self.add_item(BonusPageButton(self, 3))
-            self.add_item(PageButton(self, "main", "◂ Back", 3))
-            self.add_actions(4)
-
-    def add_actions(self, row: int) -> None:
-        self.add_item(RollButton(self, row))
-        self.add_item(NoteButton(self, row))
-        if self.ctx.sg and not self.state.request_id:
-            self.add_item(SecretToggle(self, row))
-        self.add_item(CancelButton(self, row))
+            self.add_item(RollButton(self, 4))
+            self.add_item(PageButton(self, "main", "◂ Back", 4))
 
     async def refresh(self, interaction: discord.Interaction) -> None:
         self.rebuild()
@@ -394,10 +457,16 @@ class SecretToggle(discord.ui.Button):
 
 class CancelButton(discord.ui.Button):
     def __init__(self, panel: RollPanel, row: int):
-        super().__init__(label="Cancel", style=discord.ButtonStyle.danger, row=row)
+        back = panel.back is not None
+        super().__init__(label="◂ Back" if back else "Cancel", row=row,
+                         style=discord.ButtonStyle.primary if back else discord.ButtonStyle.danger)
         self.panel = panel
 
     async def callback(self, interaction: discord.Interaction):
+        if self.panel.back is not None:
+            self.panel.stop()
+            await guarded(interaction, self.panel.back(interaction))
+            return
         self.panel.stop()
         await interaction.response.edit_message(content="Roll cancelled.", embed=None, view=None)
 
@@ -435,13 +504,21 @@ class RollButton(discord.ui.Button):
             await interaction.edit_original_response(content=f"🔒 {shown[0]}", embed=shown[1],
                                                      attachments=[shown[2]] if shown[2] else [])
             return
-        await interaction.edit_original_response(content="Rolled.")
+        if panel.back is not None:
+            await panel.back(interaction, "Rolled.")
+            return
+        await interaction.edit_original_response(content="Rolled. Run /roll again for another.")
 
 
-async def open_panel(interaction: discord.Interaction, ctx: Ctx, char: Character, state: PanelState) -> None:
+async def open_panel(interaction: discord.Interaction, ctx: Ctx, char: Character, state: PanelState,
+                     host: PanelHost | None = None, back=None) -> None:
+    """Show the roll panel: in a new private message, or in place of the screen in host's message."""
     res = await ctx.store.resources(char, ctx.session)
-    panel = RollPanel(ctx, char, res, state)
-    await interaction.response.send_message(embed=panel.embed(), view=panel, ephemeral=True)
+    panel = RollPanel(ctx, char, res, state, host=host, back=back)
+    if host is not None:
+        await interaction.response.edit_message(content=None, embed=panel.embed(), view=panel, attachments=[])
+    else:
+        await interaction.response.send_message(embed=panel.embed(), view=panel, ephemeral=True)
 
 
 # Buttons on posted messages. These keep working after the bot restarts.

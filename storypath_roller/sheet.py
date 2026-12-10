@@ -304,7 +304,7 @@ def from_dict(data: dict) -> Sheet:
             value = _int(value, f"Gift {gname} enhancement", problems, 0, 10)
             note = str(item.get("applies_to") or "").strip()
             if cost:
-                note = f"{note} (Gift, spend {cost} Inspiration with /gift)".strip()
+                note = f"{note} (Gift, spend {cost} Inspiration from /character)".strip()
             bonuses.append(Bonus(gname, value, "gift", note, bool(item.get("secret"))))
 
     seen: set[str] = set()

@@ -289,7 +289,7 @@ class Store:
     async def set_sg_log(self, channel_id: int, sg_log_channel_id: int | None) -> None:
         await self._run("UPDATE games SET sg_log_channel_id=? WHERE channel_id=?", (sg_log_channel_id, channel_id))
 
-    # Events (the history /log shows)
+    # Events (the history in /sg Settings)
 
     async def add_event(self, game_channel_id: int, text: str, channel_id: int | None = None,
                         character_id: int | None = None) -> int:
@@ -354,8 +354,13 @@ class Store:
         )
         return await self.get_character(char_id), False
 
-    async def update_sheet_yaml(self, char_id: int, sheet_yaml: str) -> None:
-        await self._run("UPDATE characters SET sheet_yaml=?, updated_at=? WHERE id=?", (sheet_yaml, now(), char_id))
+    async def update_sheet_yaml(self, char_id: int, sheet_yaml: str, name: str | None = None) -> None:
+        """Replace a character's sheet. Current Inspiration, injuries, status, and history stay."""
+        if name:
+            await self._run("UPDATE characters SET sheet_yaml=?, name=?, updated_at=? WHERE id=?",
+                            (sheet_yaml, name, now(), char_id))
+        else:
+            await self._run("UPDATE characters SET sheet_yaml=?, updated_at=? WHERE id=?", (sheet_yaml, now(), char_id))
 
     async def set_status(self, char_id: int, status: str, away_until: str | None = None) -> None:
         await self._run("UPDATE characters SET status=?, away_until=?, updated_at=? WHERE id=?", (status, away_until, now(), char_id))
@@ -495,7 +500,7 @@ class Store:
         row = await self.last_log(session_id)
         return row["id"] if row else None
 
-    # Snapshots for /session reset undo
+    # Snapshots for undoing a session reset
 
     async def snapshot(self, session: Session) -> int:
         chars = {}
@@ -613,6 +618,10 @@ class Store:
 
     async def get_request(self, request_id: int) -> aiosqlite.Row | None:
         return await self._one("SELECT * FROM requests WHERE id=?", (request_id,))
+
+    async def open_requests(self, channel_id: int) -> int:
+        row = await self._one("SELECT COUNT(*) AS n FROM requests WHERE channel_id=? AND used=0", (channel_id,))
+        return row["n"]
 
     async def use_request(self, request_id: int) -> None:
         await self._run("UPDATE requests SET used=1 WHERE id=?", (request_id,))

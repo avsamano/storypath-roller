@@ -1,24 +1,58 @@
 # For Players
 
-Type `/roll`, click through a panel only you can see, and press Roll. The result posts in the thread you rolled in.
+You need two commands. `/character` is your home panel, and `/roll` opens the roll panel. Both open privately, so only you see them. Results post in the thread for everyone.
 
-## Rolling With the Panel
+## Your Character Panel
 
-The panel has a main page and a More page, since Discord limits a message to five rows of controls.
+Run `/character` in the campaign channel or a session thread. The top of the panel shows the basics at a glance:
 
-1. On the main page, pick a saved roll from your sheet, like "Negotiate a deal," or pick an Attribute and a Skill. The Skill list also holds your Paths, for rolls on a Path connection.
-2. Use the Enh and Mom buttons for extra Enhancement and for Momentum.
-3. Press More for everything else:
-    - The Bonuses list holds everything on your sheet with an Enhancement value, such as specialties, Edges, gear, weapons, and contacts. Pick the ones that apply, and the bot adds them up.
-    - The Facet list spends 1 Inspiration to add that Facet's rating as Enhancement.
-    - Buttons change extra dice, Difficulty, Complication, and 10-again, 9-again, or 8-again. Leave Difficulty alone if you don't know it.
-    - Your injury penalty shows up here only when you're hurt.
-4. Press Note to say what you're attempting.
-5. Press Roll.
+- **Status**, such as Active or Away
+- **Inspiration**, current out of your maximum
+- **Health**, your worst injury and its penalty
+- **Momentum**, the session pool, when you're in a session thread
 
-The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 dice, Enhancement +1, Difficulty 2."
+Below that are six buttons:
 
-For speed, a typed shortcut does the same thing: `/roll pool: Presence + Persuasion enh: 1 diff: 2 note: Talking the bouncer down`. The `facet`, `momentum`, `injured`, and `again` options work there too. For a plain pool, type `/roll pool: 7`.
+| Button | What it does |
+| --- | --- |
+| 🎲 Roll | Opens the roll panel for this character |
+| Inspiration | Spends Inspiration, or uses a Gift from a list |
+| Injuries | Takes or heals a Condition |
+| Momentum | Starts a vote to spend Momentum, such as on a Skill Trick |
+| Sheet | Views, downloads, or replaces your sheet, or gets the blank template |
+| More | Rolls initiative, shows your roll history, or marks you away or back |
+
+Every screen past the first has a Back button. If you have more than one character in the game, a menu at the top switches between them.
+
+A panel closes after 14 minutes without a click, since Discord stops letting bots update it after that. Run the command again for a fresh one.
+
+## Getting Your Character In
+
+The first time you run `/character`, it walks you through it:
+
+1. Press **Get Template**. The bot sends you the blank file, short instructions, and a prompt for having an AI fill it in from your existing sheet.
+2. Fill in the template, by hand or with an AI. Only your name, Attributes, and Skills are required. See [Character Template](character-template.md) for every field.
+3. Press **Import Sheet** and drop the file into the pop-up.
+
+To update your character later, open **Sheet**:
+
+- **Download** sends you your current sheet as a file, a good starting point for edits.
+- **Replace Sheet** uploads a new version. The bot shows a preview first, and your current Inspiration, injuries, and roll history stay as they are.
+- **View Full Sheet** shows everything, including your secret items.
+
+Imports and replacements post a short note in the channel, so the table knows when a sheet changes.
+
+## Rolling
+
+`/roll`, or Roll on your character panel, opens the roll panel. It has three short pages:
+
+1. **Main page.** Pick a saved roll from your sheet, like "Negotiate a deal," or pick an Attribute and a Skill. The Skill list also holds your Paths, for rolls on a Path connection. Note says what you're attempting.
+2. **Bonuses.** The Bonuses list holds everything on your sheet with an Enhancement value, such as specialties, Edges, Gifts, gear, weapons, and contacts. Pick the ones that apply, and the bot adds them up. The Facet list spends 1 Inspiration to add that Facet's rating as Enhancement. Enh − and + add any other Enhancement.
+3. **Adjust.** Momentum, extra dice, Difficulty, Complication, and 10-again, 9-again, or 8-again. Leave Difficulty alone if you don't know it. Your injury penalty shows up here only when you're hurt.
+
+The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 dice, Enhancement +1, Difficulty 2." Press Roll from any page.
+
+**Plain dice.** For a roll that isn't built from your sheet, skip the Attribute and Skill, go to Adjust, and use Dice + to set the number of dice.
 
 ## What a Result Shows
 
@@ -30,7 +64,7 @@ Result: 2 + 1 Enhancement = 3 vs Difficulty 2. Competent success, 1 extra to spe
 Momentum 4/12
 ```
 
-Above the result, an animation shows the dice tumbling and landing. Successes glow, 1s turn red, and a 10 bursts and adds its bonus die. Momentum dice are amber. The SG can turn the animation off for the game.
+Above the result, an animation shows the dice tumbling and landing. Successes glow, 1s turn red, and a 10 bursts and adds its bonus die. Momentum dice are amber. The SG can turn the animation off for the game. To watch it again, click the picture to open it full size.
 
 A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted roll. Each result also posts as one plain line of text, so session-recap bots that import the thread pick it up. In a practice session, both are labeled practice.
 
@@ -38,12 +72,12 @@ A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted
 
 The book says the table agrees before anyone spends Momentum. In play-by-post that vote can take a day, so the dice roll first and the vote settles which result counts.
 
-1. Set Momentum in the panel and press Roll. You can spend up to half the pool.
+1. Set Momentum on the roll panel's Adjust page and press Roll. You can spend up to half the pool.
 2. All the dice roll at once. The Momentum dice show separately, marked pending, and the result shows the outcome with and without them.
 3. The Momentum you spent is set aside so nobody else can spend it while the vote runs.
 4. If the vote passes, the Momentum dice count. If it's rejected, they drop out and the Momentum goes back in the pool.
 
-If you didn't spend Momentum before rolling, the result has a Spend Momentum button that adds the extra dice the same way. `/momentum spend` covers Skill Tricks and anything else that costs Momentum. On its own it opens a panel: pick a Skill Trick from your sheet and the bot fills in the cost, or set an amount and type a reason, then press Start vote. The typed options `amount`, `reason`, and `skill_trick` do the same without the panel.
+If you didn't spend Momentum before rolling, the result has a Spend Momentum button that adds the extra dice the same way. For Skill Tricks and anything else that costs Momentum, press **Momentum** on your character panel. Pick a Skill Trick and the bot fills in the cost, or set an amount and give a reason, then press Start vote.
 
 Each player in the session and the SG get Approve and Reject buttons, and the player spending counts as a yes. Any Reject stops the spend. An SG's approval or veto settles the vote right away. Anyone who hasn't voted after 24 hours counts as a yes, and the bot reminds them halfway through. Away players don't get a vote.
 
@@ -53,28 +87,20 @@ Some Edges let you reroll, such as Weak Spots. Press Reroll on your result and n
 
 ## Inspiration and Gifts
 
-`/gift` lists your Gifts. Picking one takes its Inspiration cost, if it has one, and posts that you used it. A Gift that adds Enhancement also shows in the roll panel's Bonuses list. Gifts marked secret post without their name, and only the SG can see which one it was. `/inspiration spend` covers Dramatic Editing, Extraordinary Effort, Talented Defense, and anything else. `/inspiration show` shows what you have left and your injury boxes.
+On the **Inspiration** screen, the Gift list uses a Gift and takes its Inspiration cost, if it has one. A Gift that adds Enhancement also shows in the roll panel's Bonuses list. Gifts marked secret post without their name, and only the SG can see which one it was. **Spend** covers Dramatic Editing, Extraordinary Effort, Talented Defense, and anything else.
 
 ## Injuries
 
-When you're hurt, `/injury take` lets you pick which open box to fill, as the rules allow. The roll panel then offers your worst penalty as a Complication. `/injury heal` clears a box after rest or first aid. Taking an injury with no boxes left marks you Taken Out and adds 3 Momentum.
+When you're hurt, the **Injuries** screen lets you pick which open box to fill, as the rules allow. The roll panel then offers your worst penalty as a Complication. Heal clears a box after rest or first aid. Taking an injury with no boxes left marks you Taken Out and adds 3 Momentum.
 
-## Your Sheet
+## Going Away
 
-`/sheet import` loads a filled-in [character template](character-template.md). `/sheet view` shows your sheet to you, or to the channel with secret items hidden. `/sheet edit` changes one Attribute or Skill, like the Tweak at the start of a session that shifts one dot. `/sheet export` downloads your current template file. The SG gets a note whenever a sheet changes.
+Under **More**, Going Away marks your character away, with an optional return date. Away characters can't roll and don't get a Momentum vote. The bot reminds the SG on the return date. Press I'm Back when you return.
 
-## Player Commands
+## Commands
 
 | Command | What it does |
 | --- | --- |
-| `/roll` | Opens the roll panel, or rolls a typed pool |
-| `/initiative roll` | Rolls your initiative |
-| `/momentum show` | Shows the pool |
-| `/momentum spend` | Starts a vote to spend Momentum |
-| `/gift` | Uses a Gift and takes its Inspiration |
-| `/inspiration show` / `/inspiration spend` | Shows or spends Inspiration |
-| `/injury take` / `/injury heal` | Takes or heals an Injury Condition |
-| `/sheet template`, `import`, `view`, `edit`, `export` | Works with your sheet |
-| `/rolls` | Shows a character's roll history |
-| `/status away` / `/status back` | Marks your character away or back |
-| `/help` | Lists the commands |
+| `/character` | Your home panel, or the way to import your first character |
+| `/roll` | Opens the roll panel |
+| `/help` | A short guide to the bot |

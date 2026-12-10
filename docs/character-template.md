@@ -1,17 +1,18 @@
 # Character Template
 
-Every character loads from one YAML file in a fixed format, whatever their sheet looks like. You copy your sheet's numbers into it by hand or with an AI's help, then upload it with `/sheet import`.
+Every character loads from one YAML file in a fixed format, whatever their sheet looks like. You copy your sheet's numbers into it by hand or with an AI's help, then upload it from `/character`.
 
 The blank template is [`storypath_roller/data/character-template.yaml`](../storypath_roller/data/character-template.yaml), and [`examples/mara.yaml`](../examples/mara.yaml) is a filled-in example.
 
 ## Loading a Sheet
 
-1. Get the blank template with `/sheet template`, or download it from this repository.
+1. Run `/character` and press **Get Template**. The bot sends you the blank file, short instructions, and a prompt for having an AI fill it in. You can also download it from this repository.
 2. Fill it in from your sheet.
-3. Run `/sheet import` and attach the file.
-4. Check the preview the bot shows, then press Import.
+3. Press **Import Sheet** and drop the file into the pop-up.
 
-The bot rejects a file with a missing Attribute, an unknown Skill, or a rating out of range, and lists every problem to fix. Re-importing a character with the same name replaces the sheet but keeps current Inspiration, injuries, and roll history. The character belongs to whoever runs the import, unless an SG names another owner. `/sheet export` downloads the current file.
+The bot rejects a file with a missing Attribute, an unknown Skill, or a rating out of range, and lists every problem to fix. The character belongs to whoever imports it. An SG can import a sheet for a player, or as an NPC, from `/sg` → Players.
+
+To change a character later, open `/character` → Sheet. **Download** gives you the current file to edit, and **Replace Sheet** uploads the new version after a preview. Current Inspiration, injuries, and roll history stay.
 
 ## What the Bot Uses
 
@@ -23,7 +24,7 @@ The bot rejects a file with a missing Attribute, an unknown Skill, or a rating o
 - **Quick rolls** are saved pools that sit at the top of the roll panel. Their `skill` can also be a Path name.
 - **`secret: true`** on any item hides it from other players. Only you and the SG see it.
 
-Everything else, such as concept, aspirations, and notes, shows on `/sheet view` but doesn't affect rolls.
+Everything else, such as concept, aspirations, and notes, shows on View Full Sheet but doesn't affect rolls.
 
 ## Sheets With Less Detail
 

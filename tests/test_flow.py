@@ -287,3 +287,47 @@ async def test_animation_can_be_turned_off(world):
     await core.post_roll(ctx, character=world.chars[0], actor="Ana", spec=dice.RollSpec(label="x", pool=1))
     msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
     assert "file" not in msg.kwargs
+
+
+async def test_character_panel_actions(world):
+    from storypath_roller import home
+
+    ctx = await world.ctx_for(1)
+    char = world.chars[0]
+    interaction = SimpleNamespace(channel=world.bot.channels[THREAD])
+    sent = len(world.bot.channels[THREAD].sent)
+
+    async def resources():
+        return await world.store.resources(await world.store.get_character(char.id), ctx.session)
+
+    await home.spend_inspiration(interaction, ctx, char, 1, "Dramatic Editing")
+    assert (await resources()).inspiration == 2
+    await home.use_gift(interaction, ctx, char, "Read the Room")
+    assert (await resources()).inspiration == 1
+    with pytest.raises(core.UserError):
+        await home.spend_inspiration(interaction, ctx, char, 5, "too much")
+    # Stamina 3 gives Bruised, Injured, Injured, Maimed. Fill them, then Taken Out adds 3 Momentum.
+    for level in ("bruised", "injured", "injured", "maimed"):
+        await home.take_injury(interaction, ctx, char, level)
+    before = await pool(world)
+    await home.take_injury(interaction, ctx, char, "maimed")
+    assert (await resources()).taken_out
+    assert await pool(world) == before + 3
+    await home.heal_injury(interaction, ctx, char, "taken_out")
+    assert not (await resources()).taken_out
+    posts = [m.content for m in world.bot.channels[THREAD].sent[sent:]]
+    assert any("spends 1 Inspiration" in p for p in posts) and any("Taken Out" in p for p in posts)
+
+
+async def test_secret_gift_hides_its_name(world):
+    from storypath_roller import home
+
+    text = EXAMPLE.replace("    keyword: Fixer, Empathy", "    keyword: Fixer, Empathy\n    secret: true")
+    sheet = S.parse(text)
+    char, _ = await world.store.save_character(GAME, 3, sheet, text)
+    ctx = await world.ctx_for(3)
+    interaction = SimpleNamespace(channel=world.bot.channels[THREAD])
+    await home.use_gift(interaction, ctx, char, "Read the Room")
+    post = world.bot.channels[THREAD].sent[-1]
+    assert "a secret Gift" in post.content and "Read the Room" not in post.content
+    assert post.kwargs["view"].children[0].custom_id.startswith("sp:sgnote:")

@@ -42,7 +42,7 @@ async def context(interaction: discord.Interaction) -> Ctx:
         raise UserError("Use this in a campaign channel or one of its threads.")
     game = await bot.store.get_game(campaign.id)
     if game is None:
-        raise UserError("This channel has no game yet. Its SG can start one with /game setup.")
+        raise UserError("This channel has no game yet. Its SG can set one up with /sg.")
     session = None
     if isinstance(interaction.channel, discord.Thread):
         session = await bot.store.active_session(interaction.channel.id)
@@ -57,7 +57,7 @@ def require_sg(ctx: Ctx) -> None:
 
 def require_session(ctx: Ctx) -> Session:
     if ctx.session is None:
-        raise UserError("There's no session in this thread. The SG can start one with /session start or /session practice.")
+        raise UserError("There's no session in this thread. The SG can start one from /sg.")
     return ctx.session
 
 
@@ -73,13 +73,13 @@ async def pick_character(ctx: Ctx, name: str | None, *, for_roll: bool = True) -
         if len(mine) == 1:
             char = mine[0]
         elif not mine:
-            raise UserError("You don't have an active character in this game. Import one with /sheet import.")
+            raise UserError("You don't have an active character in this game. Run /character to import one.")
         else:
             raise UserError("You have more than one character here. Pick one with the character option.")
     if char.owner_id != ctx.user.id and not ctx.sg:
         raise UserError(f"{char.sheet.roll_name} isn't your character.")
     if for_roll and char.status in ("away", "retired", "dead") and not ctx.sg:
-        raise UserError(f"{char.sheet.roll_name} is {char.status} and can't roll. The SG can change that with /roster.")
+        raise UserError(f"{char.sheet.roll_name} is {char.status} and can't roll. The SG can change that in /sg Players.")
     if for_roll and char.status == "npc" and not ctx.sg:
         raise UserError(f"{char.sheet.roll_name} is an NPC. Only the SG rolls for NPCs.")
     return char
@@ -87,7 +87,7 @@ async def pick_character(ctx: Ctx, name: str | None, *, for_roll: bool = True) -
 
 async def record(ctx_or_bot, game: Game, text: str, *, channel_id: int | None = None,
                  character_id: int | None = None, embed: discord.Embed | None = None) -> int:
-    """Save an event for /log, and copy it to the SG log channel if the game has one. Returns the event's id."""
+    """Save an event for the history in /sg Settings, and copy it to the SG log channel if the game has one. Returns the event's id."""
     bot = ctx_or_bot.bot if isinstance(ctx_or_bot, Ctx) else ctx_or_bot
     if channel_id is None and isinstance(ctx_or_bot, Ctx):
         channel_id = ctx_or_bot.channel.id

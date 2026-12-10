@@ -1,10 +1,11 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import discord
+
 import pytest
 
 from storypath_roller import dice, render
-from storypath_roller import sheet as S
 from storypath_roller.db import Character, Resources
 from storypath_roller.ui import PanelState, RollPanel, roll_view
 
@@ -34,15 +35,17 @@ def fits(view):
     layout = rows(view)
     assert max(layout) <= 4
     for items in layout.values():
-        width = sum(5 if hasattr(i, "options") else 1 for i in items)
-        assert width <= 5
+        selects = [i for i in items if isinstance(i, discord.ui.Select | discord.ui.UserSelect | discord.ui.ChannelSelect)]
+        assert len(selects) <= 1 and (not selects or len(items) == 1)
+        # At most three buttons a row, so they're easy to tap on a phone.
+        assert len(items) <= 3
     for item in view.children:
         if hasattr(item, "options"):
             assert 0 < len(item.options) <= 25
 
 
 @pytest.mark.parametrize("sg", [False, True])
-@pytest.mark.parametrize("page", ["main", "more"])
+@pytest.mark.parametrize("page", ["main", "bonuses", "adjust"])
 @pytest.mark.parametrize("injuries", [(), ("injured",)])
 async def test_panel_fits_discord_limits(page, injuries, sg):
     session = SimpleNamespace(momentum=6)
@@ -51,8 +54,8 @@ async def test_panel_fits_discord_limits(page, injuries, sg):
 
 async def test_secret_toggle_is_sg_only():
     labels = lambda p: [getattr(i, "label", "") for i in p.children]
-    assert not any("Secret" in (x or "") for x in labels(make_panel(sg=False)))
-    assert any("Secret" in (x or "") for x in labels(make_panel(sg=True)))
+    assert not any("Secret" in (x or "") for x in labels(make_panel(sg=False, page="adjust")))
+    assert any("Secret" in (x or "") for x in labels(make_panel(sg=True, page="adjust")))
 
 
 def sg_ctx(momentum=6):
@@ -92,7 +95,7 @@ async def test_other_panels_fit():
 
     roster = [make_char(i, f"Npc{i} Person", "npc", None) for i in range(1, 30)]
     fits(panels.SGRollPicker(sg_ctx(), roster))
-    fits(panels.InitiativePanel(sg_ctx(), [make_char()], roster, lambda *a: ""))
+    fits(panels.InitiativePanel(sg_ctx(), [make_char()], roster))
     spend = panels.SpendPanel(sg_ctx(), make_char())
     fits(spend)
     assert spend.limit() == 3
@@ -147,3 +150,61 @@ def test_render_hidden_difficulty():
     plain, _ = render.roll_message("Mara", payload, practice=False, momentum_footer=None)
     assert "SG has the result" in plain and "Difficulty" not in plain
     assert "Failure" in render.sg_outcome_line("Mara", payload)
+
+
+async def test_plain_dice_roll():
+    panel = make_panel(dice=7)
+    spec = panel.spec()
+    assert spec.pool == 7 and spec.label == "7 dice"
+
+
+def home_ctx(sg=False, session=True, thread=True):
+    game = SimpleNamespace(channel_id=100, vote_hours=24, animate=True, sg_log_channel_id=None)
+    channel = SimpleNamespace(id=200) if not thread else discord.Object(id=200)
+    sess = SimpleNamespace(momentum=4, practice=False, cast_ids=[1], id=1) if session else None
+    return SimpleNamespace(session=sess, user=SimpleNamespace(id=5, display_name="P"), sg=sg, game=game,
+                           channel=channel, store=None)
+
+
+async def test_character_panel_screens_fit():
+    from storypath_roller import home
+    from storypath_roller.db import Resources
+
+    chars = [make_char(1), make_char(2, "Bea Two")]
+    res = Resources(1, 2, ["injured"], False)
+    for sg_mode in (False, True):
+        panel = home.CharacterPanel(home_ctx(), chars, chars[0], res, sg_mode=sg_mode, back=None if not sg_mode else (lambda i, n=None: None))
+        for screen in ("home", "inspiration", "injuries", "sheet", "view", "more", "history"):
+            panel.screen = screen
+            panel.rebuild()
+            fits(panel)
+            assert panel.embed().title
+    empty = home.CharacterPanel(home_ctx(), [], None, None)
+    fits(empty)
+    assert "Import Sheet" in [b.label for b in empty.children]
+
+
+async def test_sg_panel_screens_fit():
+    from storypath_roller import home
+
+    roster = [make_char(1), make_char(2, "Guard Boss", "npc", None)]
+    panel = home.SGPanel(home_ctx(sg=True), SimpleNamespace(mention="#c"), True, None)
+    panel.roster = roster
+    panel.player = roster[0]
+    panel.reset_lines = ["x"]
+    panel.end_lines = ["x"]
+    panel.summary = ["**Session**: none"]
+    for screen in ("home", "session", "start", "cast", "reset", "end", "rolls", "momentum", "players", "player",
+                   "import", "settings", "log"):
+        panel.screen = screen
+        panel.rebuild()
+        fits(panel)
+        assert panel.embed().description
+
+
+def test_template_message_has_prompt_and_file():
+    from storypath_roller import home
+
+    text, file = home.template_message()
+    assert home.AI_PROMPT in text and home.WIKI_URL in text
+    assert file.filename == "character-template.yaml"
