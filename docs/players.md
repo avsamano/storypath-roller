@@ -64,7 +64,9 @@ Result: 2 + 1 Enhancement = 3 vs Difficulty 2. Competent success, 1 extra to spe
 Momentum 4/12
 ```
 
-Above the result, an animation shows the dice tumbling and landing. Successes glow, 1s turn red, and a 10 bursts and adds its bonus die. Momentum dice are amber. The SG can turn the animation off for the game. To watch it again, click the picture to open it full size.
+Above the result, an animation shows the dice tumbling and landing. Successes glow, 1s turn red, and Momentum dice are amber. Exploding dice go in waves once every die has landed: the dice that exploded burst together, the others move aside to make room, and the bonus dice drop in. Any bonus dice that explode go in the next wave.
+
+When it's done, a die that exploded keeps a faint burst behind it, each bonus die has a small starburst, and a bracket joins each die to the bonus dice it set off. The SG can turn the animation off for the game. To watch it again, click the picture to open it full size.
 
 A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted roll. Each result also posts as one plain line of text, so session-recap bots that import the thread pick it up. In a practice session, both are labeled practice.
 

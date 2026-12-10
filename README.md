@@ -8,7 +8,7 @@ The first release covers Talents.
 
 - Four commands, each opening a private click-through panel: `/roll`, `/character`, `/sg`, and `/help`
 - A roll panel that builds your pool from your sheet
-- Animated dice that tumble and land on each roll, with exploding 10s and amber Momentum dice
+- Animated dice that tumble and land on each roll, with explosions in waves, chains marked, and amber Momentum dice
 - Rolls by the book, with 10-again, target numbers by tier, Enhancement only on a success, and the degree of success
 - Character sheets loaded from a simple template file, with secret items hidden from other players
 - A group Momentum pool per session, with a vote on every spend that never holds up the dice

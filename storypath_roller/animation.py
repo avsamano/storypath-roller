@@ -254,7 +254,7 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
 
 def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, target: int = 8,
            momentum_state: str | None = None, animate: str = "all", seed: int | None = None,
-           waves: bool = False, cascade: str | None = None, marks: bool = False) -> tuple[bytes, str]:
+           waves: bool = True, cascade: str | None = "up", marks: bool = True) -> tuple[bytes, str]:
     """Draw a roll. Returns (file bytes, file name).
 
     base and momentum are dice chains as rolled, where every die after the first in a chain is a bonus die
