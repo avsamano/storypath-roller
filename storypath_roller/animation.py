@@ -23,6 +23,7 @@ PER_ROW = 10
 GLIDE = 10  # frames a die takes to move to its new spot, about 0.7 seconds
 CASCADE = 1  # frames between one die starting to move and the next, when several move at once
 SPARE = 2  # empty slots every single-row image gets, so room alone doesn't give away an explosion
+LINGER = 0.35  # how strongly an exploded die's burst stays behind it once the animation is done
 FRAME_MS = 70
 # Discord loops GIFs, so the result stays up for ten minutes before the dice roll again. Some viewers cut a
 # single long frame short, so the pause is many one-second frames instead.
@@ -71,6 +72,7 @@ class _Die:
     burst: int = -100  # when this die's explosion bursts, for a die that explodes
     room: int = -100  # when the dice beside a bonus die start sliding apart to make room for it
     wrap: int = -100  # when a bonus die starts counting toward its row, which can push dice to the next row
+    chain: tuple = ()  # which rolled die this one belongs to, with its bonus dice
     room_len: int = 4  # how many frames that takes
 
 
@@ -164,6 +166,7 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
             for k, value in enumerate(chain):
                 die = _Die(value, is_momentum, k > 0, k < len(chain) - 1, start=-100, settle=-100,
                            spin=rng.choice((-1, 1)) * rng.uniform(2.5, 4.0))
+                die.chain = (is_momentum, ci)
                 grid[ci, k] = die
                 dice.append(die)
         if still:
@@ -228,7 +231,7 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
 
 def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, target: int = 8,
            momentum_state: str | None = None, animate: str = "all", seed: int | None = None,
-           waves: bool = False, cascade: str | None = None) -> tuple[bytes, str]:
+           waves: bool = False, cascade: str | None = None, marks: bool = False) -> tuple[bytes, str]:
     """Draw a roll. Returns (file bytes, file name).
 
     base and momentum are dice chains as rolled, where every die after the first in a chain is a bonus die
@@ -337,6 +340,26 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
             last_pos[i] = positions[i]
         last_present = present
 
+        # Under each die that exploded and the bonus dice it set off, a bracket joins them as one chain.
+        # A chain that wraps onto the next row gets a piece of bracket on each row.
+        if marks:
+            chains_now: dict[tuple, list[int]] = {}
+            for i, die in enumerate(dice):
+                if f >= die.settle or f >= total:
+                    chains_now.setdefault(die.chain, []).append(i)
+            for members in chains_now.values():
+                if len(members) < 2:
+                    continue
+                by_row: dict[float, list[float]] = {}
+                for i in members:
+                    by_row.setdefault(round(positions[i][1]), []).append(positions[i][0])
+                for y, xs in by_row.items():
+                    x0, x1 = (min(xs) - DIE * 0.42) * SS, (max(xs) + DIE * 0.42) * SS
+                    yb = (y + DIE * 0.56) * SS
+                    color = _mix(BG, BURST, 0.75)
+                    d.line([(x0, yb - 6 * SS), (x0, yb), (x1, yb), (x1, yb - 6 * SS)], fill=color, width=3 * SS,
+                           joint="curve")
+
         # Dice moving to a new row are drawn last, a little bigger, as if picked up and set down on top.
         lift = {i: math.sin(min(1.0, max(0.0, (f - began) / GLIDE)) * math.pi)
                 for i, (_, began) in glides.items() if i in lifted}
@@ -370,10 +393,14 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
             boom = f - die.burst
             if die.explodes and 0 <= boom <= 6:
                 b = min(1.0, boom / 3)
-                fade = 1.0 if boom < 4 else max(0.0, 1 - (boom - 4) / 3)
-                if fade:
-                    _burst(d, cx, cy, r * (1.0 + 0.9 * b), points=12, inner=0.55, angle=boom * 0.15, fade=fade)
+                # The burst flares, then settles to a faint mark that stays, so an exploded die stays marked.
+                settle = 0.0 if boom < 4 else (boom - 4) / 3
+                size = 1.0 + 0.9 * b - 0.55 * settle
+                fade = 1.0 - (1.0 - LINGER) * settle
+                _burst(d, cx, cy, r * size, points=12, inner=0.55, angle=boom * 0.15, fade=fade)
                 pop = 1.0 + 0.18 * math.sin(min(boom, 6) / 6 * math.pi)
+            elif die.explodes and boom > 6 and marks:
+                _burst(d, cx, cy, r * 1.35, points=12, inner=0.55, angle=6 * 0.15, fade=LINGER)
             _draw_die(d, cx, cy, r * pop * (1 + 0.12 * lift.get(i, 0.0)), die.value, momentum=die.momentum,
                       state=state, glow=glow)
         for i, die in enumerate(dice):
