@@ -40,10 +40,17 @@ def test_big_pools_wrap_into_rows():
     assert im.height > Image.open(io.BytesIO(one_row)).height
 
 
-def test_room_for_explosions_is_always_there():
-    plain, _ = A.render([[5], [6], [7]], seed=1)
-    boom, _ = A.render([[5], [10, 6], [7]], seed=1)
-    assert Image.open(io.BytesIO(plain)).size == Image.open(io.BytesIO(boom)).size
+def test_rows_are_even_and_at_most_five():
+    from storypath_roller.animation import _rows_for
+
+    def lengths(rows):
+        return [rows.count(r) for r in sorted(set(rows))]
+
+    assert lengths(_rows_for([1] * 5, 5)) == [5]
+    assert lengths(_rows_for([1] * 8, 5)) == [4, 4]
+    assert lengths(_rows_for([1] * 7, 5)) == [4, 3]
+    # 9 dice where two 10s explode: chains of 2, 1, 1, 3, then five singles, 12 dice in all
+    assert lengths(_rows_for([2, 1, 1, 3, 1, 1, 1, 1, 1], 5)) == [4, 4, 4]
 
 
 def test_explosions_past_ten_dice_wrap_to_a_second_row():
@@ -56,17 +63,12 @@ def test_explosions_past_ten_dice_wrap_to_a_second_row():
 
 
 def test_chains_stay_on_one_row():
-    from storypath_roller.animation import _Die, _pack
+    from storypath_roller.animation import _rows_for
 
-    def die(chain):
-        return _Die(5, False, False, False, 0, 0, 0.0, chain=chain)
-
-    dice = [die((False, i)) for i in range(8)] + [die((False, 8))] * 3 + [die((False, 9))]
-    rows = _pack(dice, lambda m: True)
-    assert rows[8:11] == [1, 1, 1]  # the three-die chain moves whole to the second row
-    assert rows[:8] == [0] * 8
-
-
+    rows = _rows_for([1, 1, 1, 1, 3], 5)  # a three-die chain doesn't fit after four dice
+    assert rows[4:] == [rows[4]] * 3 and rows[4] != rows[0]
+    long = _rows_for([12], 5)  # only a chain longer than a row splits
+    assert [long.count(r) for r in sorted(set(long))] == [5, 5, 2]
 def test_initiative_rows_sort_into_tick_order():
     entries = [("Low", [[2], [3]], 8), ("High", [[9], [10, 8]], 8), ("Mid", [[8], [1]], 8)]
     data, name = A.render_initiative(entries, seed=1)

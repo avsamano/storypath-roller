@@ -19,10 +19,9 @@ DIE = 76  # die height in pixels
 GAP = 16
 PAD = 32  # room for a burst or glow on a die at the edge
 CAPTION = 40
-PER_ROW = 10
+PER_ROW = 5  # most dice on a row, so the picture stays narrow enough to show large on a phone
 GLIDE = 10  # frames a die takes to move to its new spot, about 0.7 seconds
 CASCADE = 1  # frames between one die starting to move and the next, when several move at once
-SPARE = 2  # empty slots every single-row image gets, so room alone doesn't give away an explosion
 LINGER = 0.35  # how strongly an exploded die's burst stays behind it once the animation is done
 FRAME_MS = 70
 # Discord loops GIFs, so the result stays up for ten minutes before the dice roll again. Some viewers cut a
@@ -73,37 +72,62 @@ class _Die:
     room: int = -100  # when the dice beside a bonus die start sliding apart to make room for it
     wrap: int = -100  # when a bonus die starts counting toward its row, which can push dice to the next row
     chain: tuple = ()  # which rolled die this one belongs to, with its bonus dice
+    row: int = 0  # the row this die sits on, decided once from the final dice so it never changes
     group: int = 0  # whose roll this is, when one picture shows several, like initiative
     room_len: int = 4  # how many frames that takes
 
 
-def _pack(dice: list[_Die], counted) -> list[int]:
-    """The row for each die. A chain stays together, moving whole to the next row when it doesn't fit.
+def _rows_for(sizes: list[int], cap: int) -> list[int]:
+    """The row for each die, given each chain's final size, in order.
 
-    counted(i) says whether die i takes up a spot yet. A bonus die still on its way sits with its chain.
-    Only a chain longer than a whole row splits.
+    Chains stay together on a row. The bot uses as few rows as it can, then spreads the dice across them as
+    evenly as it can, so 8 dice make rows of 4 and 4, not 5 and 3. Only a chain longer than a row splits.
     """
-    rows: list[int] = []
-    row, used, i = 0, 0, 0
-    while i < len(dice):
-        j = i
-        while j < len(dice) and dice[j].chain == dice[i].chain:
-            j += 1
-        size = sum(1 for m in range(i, j) if counted(m))
-        if used and i and dice[i].group != dice[i - 1].group:
-            row, used = row + 1, 0  # each person's dice start their own row
-        # A chain that doesn't fit what's left of the row starts a new one. That includes a chain longer
-        # than a whole row, so it fills its first row and carries straight on to the next.
-        if size and used and used + size > PER_ROW:
-            row, used = row + 1, 0
-        for m in range(i, j):
-            if counted(m):
-                if used >= PER_ROW:
+    if not sizes:
+        return []
+    if any(size > cap for size in sizes):
+        rows, row, used = [], 0, 0
+        for size in sizes:
+            if used and used + min(size, cap) > cap:
+                row, used = row + 1, 0
+            for _ in range(size):
+                if used >= cap:
                     row, used = row + 1, 0
+                rows.append(row)
                 used += 1
-            rows.append(row)
+        return rows
+    # Fewest rows: fill each row in turn.
+    count, used = 1, 0
+    for size in sizes:
+        if used + size > cap:
+            count, used = count + 1, 0
+        used += size
+    # Most even: with the row count fixed, the smallest sum of squared row lengths is the most even split.
+    n = len(sizes)
+    total = [0]
+    for size in sizes:
+        total.append(total[-1] + size)
+    inf = float("inf")
+    best = [[inf] * (n + 1) for _ in range(count + 1)]
+    cut = [[0] * (n + 1) for _ in range(count + 1)]
+    best[0][0] = 0
+    for r in range(1, count + 1):
+        for i in range(1, n + 1):
+            for j in range(i - 1, -1, -1):
+                length = total[i] - total[j]
+                if length > cap:
+                    break
+                value = best[r - 1][j] + length * length
+                if value < best[r][i]:
+                    best[r][i], cut[r][i] = value, j
+    chain_row = [0] * n
+    i = n
+    for r in range(count, 0, -1):
+        j = cut[r][i]
+        for c in range(j, i):
+            chain_row[c] = r - 1
         i = j
-    return rows
+    return [chain_row[c] for c, size in enumerate(sizes) for _ in range(size)]
 
 
 def _clear_path_order(movers: list[int], start, end) -> list[int]:
@@ -180,7 +204,8 @@ def _draw_die(d, cx, cy, r, value, *, momentum, state, angle=0.0, glow=0.0):
 
 
 def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: random.Random,
-          waves: bool = False, cascade: str | None = None, chain_groups: list[int] | None = None) -> list[_Die]:
+          waves: bool = False, cascade: str | None = None, chain_groups: list[int] | None = None,
+          rows: list[int] | None = None) -> list[_Die]:
     """Work out when each die starts and lands.
 
     By default each explosion follows right after its own die lands. With waves, every die lands first, then
@@ -200,6 +225,8 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
                 if chain_groups and not is_momentum:
                     die.group = chain_groups[ci]
                 grid[ci, k] = die
+                if rows:
+                    die.row = rows[len(dice)]
                 dice.append(die)
         if still:
             return 0
@@ -214,8 +241,7 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
             counted = {id(grid[ci, 0]) for ci in range(len(chains))}
 
             def rows_by_die():
-                packed = _pack(order, lambda m: id(order[m]) in counted)
-                return {id(die): packed[m] for m, die in enumerate(order) if id(die) in counted}
+                return {id(die): die.row for die in order if id(die) in counted}
 
             for k in range(1, depth):
                 wave = [ci for ci, chain in enumerate(chains) if len(chain) > k]
@@ -257,7 +283,7 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
     return dice
 
 
-LABEL_W = 230  # the name column in an initiative picture
+LABEL_W = 190  # the name column in an initiative picture
 GROUP_GAP = 22  # extra space between one person's rows and the next, with a faint line in it
 
 
@@ -281,7 +307,8 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
            momentum_state: str | None = None, animate: str = "all", seed: int | None = None,
            waves: bool = True, cascade: str | None = "up", marks: bool = True,
            chain_groups: list[int] | None = None, labels: list[str] | None = None, targets: list[int] | None = None,
-           ticks: list[int] | None = None, pools: list[int] | None = None) -> tuple[bytes, str]:
+           ticks: list[int] | None = None, pools: list[int] | None = None,
+           per_row: int = PER_ROW) -> tuple[bytes, str]:
     """Draw a roll. Returns (file bytes, file name).
 
     base and momentum are dice chains as rolled, where every die after the first in a chain is a bonus die
@@ -291,21 +318,38 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
     """
     momentum = momentum or []
     rng = random.Random(seed)
-    dice = _plan(base, momentum, animate, rng, waves, cascade, chain_groups)
+    # Rows are worked out once, from the final dice. Each person's dice start their own rows.
+    sizes_by_group: dict[int, list[int]] = {}
+    for ci, chain in enumerate(base):
+        sizes_by_group.setdefault(chain_groups[ci] if chain_groups else 0, []).append(len(chain))
+    if momentum:
+        sizes_by_group.setdefault(0, []).extend(len(c) for c in momentum)
+    die_rows, offset = [], 0
+    group_rows: dict[int, list[int]] = {}
+    for g in sorted(sizes_by_group):
+        rows_here = [offset + r for r in _rows_for(sizes_by_group[g], per_row)]
+        group_rows[g] = rows_here
+        offset = (max(rows_here) + 1) if rows_here else offset
+    # The dice are made base chains first, in order, then Momentum chains. Base chains of each group are
+    # contiguous, so their rows line up in that same order.
+    for g in sorted(group_rows):
+        n_base = sum(len(chain) for ci, chain in enumerate(base) if (chain_groups[ci] if chain_groups else 0) == g)
+        die_rows += group_rows[g][:n_base]
+    if momentum:
+        n_base0 = sum(len(chain) for ci, chain in enumerate(base) if (chain_groups[ci] if chain_groups else 0) == 0)
+        die_rows += group_rows[0][n_base0:]
+
+    dice = _plan(base, momentum, animate, rng, waves, cascade, chain_groups, die_rows)
     rejected = momentum_state == "rejected"
-    n_final = len(dice)
-    starting = len(base) + len(momentum)
     initiative = labels is not None
-    single_row = not initiative and max(n_final, starting) <= PER_ROW
-    final_rows = _pack(dice, lambda m: True)
+    final_rows = [die.row for die in dice]
+    single_row = not initiative and max(final_rows, default=0) == 0
     rows = 1 if single_row else max(final_rows) + 1
     step = DIE + GAP
+    slots = max(final_rows.count(r) for r in set(final_rows)) if final_rows else 1
     if initiative:
-        per_group = [sum(1 for die in dice if die.group == g) for g in range(len(labels))]
-        slots = min(PER_ROW, max(per_group))
         w = PAD * 2 + LABEL_W + slots * DIE + (slots - 1) * GAP
     else:
-        slots = max(n_final, min(starting + SPARE, PER_ROW)) if single_row else PER_ROW
         w = PAD * 2 + slots * DIE + (slots - 1) * GAP
     h = PAD * 2 + rows * DIE + (rows - 1) * GAP + CAPTION
     if initiative:
@@ -360,13 +404,10 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         if f >= total:
             present = [1.0] * len(dice)
         # Every row is centered, so dice spread out from the middle as bonus dice arrive.
-        # Rows break every PER_ROW dice that are showing, so no row runs past the edge. A bonus die that's
+        # Each die keeps the row worked out at the start, so dice only slide along their own row. A bonus die
         # still arriving takes its place right away, and the row widens as it slides in.
         rows_of: dict[int, list[int]] = {}
-        if single_row:
-            packed = [0] * len(dice)
-        else:
-            packed = _pack(dice, lambda m: not dice[m].bonus or f >= dice[m].wrap or f >= total)
+        packed = final_rows
         for i, row in enumerate(packed):
             rows_of.setdefault(row, []).append(i)
         positions = [(0.0, 0.0)] * len(dice)
@@ -532,7 +573,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 top = min(positions[i][1] for i in mine)
                 y = sum(positions[i][1] for i in mine if abs(positions[i][1] - top) < step / 2) / \
                     sum(1 for i in mine if abs(positions[i][1] - top) < step / 2)
-                short = name if len(name) <= 16 else name[:15] + "…"
+                short = name if len(name) <= 13 else name[:12] + "…"
                 d.text(((PAD + 4) * SS, y * SS), short, font=name_font, fill=WHITE, anchor="lm")
                 done = max(dice[i].settle for i in mine)
                 tick_text, tick_color = (str(ticks[g]), TEAL_GLOW) if f >= done or f >= total else ("…", MUTED)
