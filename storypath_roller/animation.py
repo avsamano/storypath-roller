@@ -20,6 +20,7 @@ GAP = 16
 PAD = 32  # room for a burst or glow on a die at the edge
 CAPTION = 40
 PER_ROW = 10
+GLIDE = 14  # frames a die takes to move to a new row, about a second
 SPARE = 2  # empty slots every single-row image gets, so room alone doesn't give away an explosion
 FRAME_MS = 70
 # Discord loops GIFs, so the result stays up for ten minutes before the dice roll again. Some viewers cut a
@@ -68,6 +69,7 @@ class _Die:
     spin: float
     burst: int = -100  # when this die's explosion bursts, for a die that explodes
     room: int = -100  # when the dice beside a bonus die start sliding apart to make room for it
+    wrap: int = -100  # when a bonus die starts counting toward its row, which can push dice to the next row
     room_len: int = 4  # how many frames that takes
 
 
@@ -152,17 +154,34 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
             depth = max((len(c) for c in chains), default=0)
             # Each wave runs in three steps that never overlap: the dice burst while nothing moves, then the
             # dice slide apart to open gaps, then the bonus dice drop into the gaps one after another.
+            order = [grid[ci, k] for ci, chain in enumerate(chains) for k in range(len(chain))]
+            counted = {id(grid[ci, 0]) for ci in range(len(chains))}
+
+            def rows_by_die():
+                rows, n = {}, 0
+                for die in order:
+                    if id(die) in counted:
+                        rows[id(die)] = n // PER_ROW
+                        n += 1
+                return rows
+
             for k in range(1, depth):
                 wave = [ci for ci, chain in enumerate(chains) if len(chain) > k]
                 burst = last + 6
-                room = burst + 9
+                # If the new dice push any die to the next row, those dice move first, while the gaps stay
+                # closed. Then the gaps open. Then the bonus dice drop in.
+                before = rows_by_die()
+                counted.update(id(grid[ci, k]) for ci in wave)
+                after = rows_by_die()
+                moves = any(before[d] != after[d] for d in before)
+                wrap = burst + 9
+                room = wrap + (GLIDE + 2 if moves else 0)
                 for j, ci in enumerate(wave):
                     die = grid[ci, k]
                     grid[ci, k - 1].burst = burst
-                    # The gaps open at the same unhurried pace as a die gliding to a new row, and the
-                    # bonus dice wait until both are done.
+                    die.wrap = wrap
                     die.room, die.room_len = room, 12
-                    die.start = room + 15 + j * 2
+                    die.start = room + 13 + j * 2
                     die.settle = die.start + 9
                 last = max(grid[ci, k].settle for ci in wave)
         else:
@@ -170,7 +189,7 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
                 for k in range(1, len(chain)):
                     parent = grid[ci, k - 1]
                     die = grid[ci, k]
-                    die.start = die.room = parent.settle
+                    die.start = die.room = die.wrap = parent.settle
                     die.settle = die.start + 8
                     parent.burst = parent.settle
         return max((d.settle for d in dice[start_at:]), default=first_settle)
@@ -215,9 +234,10 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         mom_hits = sum(1 for d in dice if d.momentum and f >= d.settle and d.value >= target)
         return base_hits, mom_hits
 
-    GLIDE = 14  # frames a die takes to move to a new row, about a second
     last_pos: list[tuple[float, float] | None] = [None] * len(dice)
     last_row: list[int | None] = [None] * len(dice)
+    last_target: list[tuple[float, float] | None] = [None] * len(dice)
+    last_present: list[float] | None = None
     glides: dict[int, tuple[tuple[float, float], int]] = {}
     frames = []
     for f in range(total + 1):
@@ -241,7 +261,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         for i in range(len(dice)):
             if single_row:
                 row = 0
-            elif present[i] > 0:
+            elif not dice[i].bonus or f >= dice[i].wrap or f >= total:
                 row = shown // PER_ROW
                 shown += 1
             else:
@@ -257,10 +277,16 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 positions[i] = (left + x + DIE / 2 * present[i], PAD + DIE / 2 + row * step)
                 row_of[i] = row
                 x += present[i] * step
-        # A die that changes rows glides there from where it was, instead of jumping.
+        # A die that changes rows glides there from where it was, instead of jumping. So does a die whose row
+        # recenters because another die left it or joined it.
+        steady = last_present is not None and present == last_present
         for i in range(len(dice)):
-            if last_row[i] is not None and row_of[i] != last_row[i] and present[i] > 0:
+            moved_row = last_row[i] is not None and row_of[i] != last_row[i]
+            jumped = steady and last_target[i] is not None and i not in glides and (
+                abs(positions[i][0] - last_target[i][0]) > 0.5 or abs(positions[i][1] - last_target[i][1]) > 0.5)
+            if (moved_row or jumped) and last_pos[i] is not None:
                 glides[i] = (last_pos[i], f)
+            last_target[i] = positions[i]
             if i in glides:
                 (fx, fy), began = glides[i]
                 t = (f - began) / GLIDE
@@ -272,6 +298,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                     positions[i] = (fx + (tx - fx) * e, fy + (ty - fy) * e)
             last_row[i] = row_of[i]
             last_pos[i] = positions[i]
+        last_present = present
 
         # Dice moving to a new row are drawn last, a little bigger, as if picked up and set down on top.
         lift = {i: math.sin(min(1.0, (f - began) / GLIDE) * math.pi) for i, (_, began) in glides.items()}
