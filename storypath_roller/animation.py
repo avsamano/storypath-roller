@@ -74,6 +74,26 @@ class _Die:
     room_len: int = 4  # how many frames that takes
 
 
+def _clear_path_order(movers: list[int], start, end) -> list[int]:
+    """Order dice so each one moves into a spot that's already clear.
+
+    A die can go once no die still waiting to move sits where it's headed. Among those, the lowest and then
+    rightmost goes first, since bonus dice push the others right and down. Each die moves only once.
+    """
+    waiting = list(movers)
+    order = []
+    near = DIE * 0.9
+    while waiting:
+        def clear(i):
+            ex, ey = end[i]
+            return all(abs(ex - start[j][0]) >= near or abs(ey - start[j][1]) >= near for j in waiting if j != i)
+        ready = [i for i in waiting if clear(i)] or waiting
+        pick = max(ready, key=lambda i: (end[i][1], end[i][0]))
+        order.append(pick)
+        waiting.remove(pick)
+    return order
+
+
 def _ease(p: float) -> float:
     return 1 - (1 - p) ** 3
 
@@ -169,25 +189,23 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
             for k in range(1, depth):
                 wave = [ci for ci, chain in enumerate(chains) if len(chain) > k]
                 burst = last + 6
-                # If the new dice push any die to the next row, those dice move first, while the gaps stay
-                # closed. Then the gaps open. Then the bonus dice drop in.
+                # After the burst, every die that has to make room moves once, straight to its final spot,
+                # one after another. Then the bonus dice drop into the gaps.
                 before = rows_by_die()
-                counted.update(id(grid[ci, k]) for ci in wave)
+                new = {id(grid[ci, k]) for ci in wave}
+                counted.update(new)
                 after = rows_by_die()
-                moves = any(before[d] != after[d] for d in before)
                 # Every die in a row that gains or loses a die moves, since the row recenters.
-                changed_rows = {before[d] for d in before if before[d] != after[d]} | \
+                changed_rows = {after[d] for d in new} | {before[d] for d in before if before[d] != after[d]} | \
                                {after[d] for d in before if before[d] != after[d]}
                 moving = sum(1 for d in before if before[d] in changed_rows or after[d] in changed_rows)
-                wrap = burst + 9
-                spread = (moving - 1) * CASCADE if cascade else 0
-                room = wrap + (GLIDE + 2 + spread if moves else 0)
+                move = burst + 9
+                spread = (max(moving, 1) - 1) * CASCADE if cascade else 0
                 for j, ci in enumerate(wave):
                     die = grid[ci, k]
                     grid[ci, k - 1].burst = burst
-                    die.wrap = wrap
-                    die.room, die.room_len = room, 12
-                    die.start = room + 13 + j * 2
+                    die.wrap, die.room, die.room_len = move, move - 1, 1  # rows and gaps change on one frame
+                    die.start = move + GLIDE + spread + 3 + j * 2
                     die.settle = die.start + 9
                 last = max(grid[ci, k].settle for ci in wave)
         else:
@@ -245,6 +263,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
     last_target: list[tuple[float, float] | None] = [None] * len(dice)
     last_present: list[float] | None = None
     glides: dict[int, tuple[tuple[float, float], int]] = {}
+    lifted: set[int] = set()  # dice changing rows, drawn on top
     frames = []
     for f in range(total + 1):
         img = Image.new("RGB", (w * SS, h * SS), BG)
@@ -289,16 +308,18 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         starting: list[int] = []
         for i in range(len(dice)):
             moved_row = last_row[i] is not None and row_of[i] != last_row[i]
-            jumped = steady and last_target[i] is not None and i not in glides and (
+            jumped = (waves or steady) and last_target[i] is not None and i not in glides and (
                 abs(positions[i][0] - last_target[i][0]) > 0.5 or abs(positions[i][1] - last_target[i][1]) > 0.5)
             if (moved_row or jumped) and last_pos[i] is not None and i not in glides:
                 starting.append(i)
+                if moved_row:
+                    lifted.add(i)
             last_target[i] = positions[i]
         # Dice that start moving together go one after another, in reading order or its reverse.
         if cascade == "down":
             starting.sort(key=lambda i: (last_pos[i][1], last_pos[i][0]))
         elif cascade == "up":
-            starting.sort(key=lambda i: (-last_pos[i][1], -last_pos[i][0]))
+            starting = _clear_path_order(starting, last_pos, positions)
         for n, i in enumerate(starting):
             glides[i] = (last_pos[i], f + (n * CASCADE if cascade else 0))
         for i in range(len(dice)):
@@ -307,6 +328,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 t = (f - began) / GLIDE
                 if t >= 1 or f >= total:
                     del glides[i]
+                    lifted.discard(i)
                 else:
                     e = _ease(max(0.0, t))
                     tx, ty = positions[i]
@@ -316,7 +338,8 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         last_present = present
 
         # Dice moving to a new row are drawn last, a little bigger, as if picked up and set down on top.
-        lift = {i: math.sin(min(1.0, max(0.0, (f - began) / GLIDE)) * math.pi) for i, (_, began) in glides.items()}
+        lift = {i: math.sin(min(1.0, max(0.0, (f - began) / GLIDE)) * math.pi)
+                for i, (_, began) in glides.items() if i in lifted}
         order = [i for i in range(len(dice)) if i not in lift] + list(lift)
         for i in order:
             die = dice[i]
