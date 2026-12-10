@@ -313,6 +313,10 @@ async def test_character_panel_actions(world):
     await home.take_injury(interaction, ctx, char, "maimed")
     assert (await resources()).taken_out
     assert await pool(world) == before + 3
+    taken_out = world.bot.channels[THREAD].sent[-1]
+    assert "Taken Out" in taken_out.content
+    # The SG can undo the Taken Out Momentum from the post.
+    assert any(type(item).__name__ == "UndoLogButton" for item in taken_out.kwargs["view"].children)
     await home.heal_injury(interaction, ctx, char, "taken_out")
     assert not (await resources()).taken_out
     posts = [m.content for m in world.bot.channels[THREAD].sent[sent:]]

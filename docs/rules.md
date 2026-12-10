@@ -40,4 +40,4 @@ The book leaves room on a few points, so the bot handles them this way:
 - **Opposed rolls from a request.** The NPC's successes set the Difficulty, with a minimum of 1, and a tie goes to the player.
 - **Rolls outside a session** use sheets but don't change Momentum or characters.
 
-The first release covers Talents. Other tiers' powers and resources are on the [Roadmap](roadmap.md).
+The bot currently covers Talents. Other tiers' powers and resources are on the [Roadmap](roadmap.md).

@@ -1,6 +1,7 @@
 # Storypath Roller character template, version 1
 #
-# Fill in the values after each colon, then load the file with /sheet import.
+# Fill in the values after each colon. Then run /character in Discord and press Import Sheet.
+# To update a character later, use /character → Sheet → Replace Sheet.
 # Lines starting with # are notes for you. The bot ignores them.
 # Leave anything you don't have blank or delete the line.
 # Add secret: true to any item that other players shouldn't see.

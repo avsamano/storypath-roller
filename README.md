@@ -2,7 +2,7 @@
 
 A Discord bot for Trinity Continuum play-by-post games. It rolls dice by the core book's rules, reads each character's sheet, and keeps track of Momentum, Inspiration, and injuries.
 
-The first release covers Talents.
+It currently covers Talents.
 
 <img src="https://raw.githubusercontent.com/avsamano/storypath-roller/main/docs/images/roll-post.gif" alt="A roll posted in a Discord thread: the dice tumble and land, and the result card shows a Competent success" width="420"> <img src="https://raw.githubusercontent.com/avsamano/storypath-roller/main/docs/images/character-panel.png" alt="The character panel, with Inspiration, health, and Momentum at a glance and buttons below" width="420">
 
@@ -54,7 +54,7 @@ The full docs are on the [Wiki](https://github.com/avsamano/storypath-roller/wik
 | [Identity and Permissions](https://github.com/avsamano/storypath-roller/wiki/Identity-and-Permissions) | How the bot tells SGs from players in each campaign channel |
 | [Character Template](https://github.com/avsamano/storypath-roller/wiki/Character-Template) | The sheet file format, and translating a sheet by hand or with AI |
 | [Installing and Hosting](https://github.com/avsamano/storypath-roller/wiki/Installing-and-Hosting) | Running the bot, server permissions, backups, and moving hosts |
-| [Roadmap](https://github.com/avsamano/storypath-roller/wiki/Roadmap) | Features planned after the first release |
+| [Roadmap](https://github.com/avsamano/storypath-roller/wiki/Roadmap) | Features planned for later versions |
 
 ## Development
 
@@ -79,7 +79,7 @@ Run the bot outside Docker with `DISCORD_TOKEN=... python -m storypath_roller`. 
 | `animation.py` | The dice pictures |
 | `commands/` | The four slash commands |
 
-The pictures in this README and the docs come from the bot's own output. After changing how a post looks, remake them with `python tools/docs_images.py`, which needs Playwright and Chrome or Chromium.
+The pictures in this README and the docs come from the bot's own output, made by `tools/docs_images.py`. When a change to `main` affects how posts, panels, or dice look, the Remake docs images workflow remakes them and commits any that changed. To make them locally, run `python tools/docs_images.py`, which needs Playwright and Chrome or Chromium.
 
 ## Legal
 

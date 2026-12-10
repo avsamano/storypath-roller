@@ -221,10 +221,16 @@ async def take_injury(interaction, ctx: Ctx, char: Character, level: str) -> str
         res.taken_out = True
         await ctx.store.save_resources(res)
         text = f"💥 {name} is **Taken Out**."
+        view = None
         if ctx.session:
-            new, _ = await add_momentum(ctx.bot, ctx.game, ctx.session, M.TAKEN_OUT_MOMENTUM, f"{name} Taken Out", None)
+            new, log_id = await add_momentum(ctx.bot, ctx.game, ctx.session, M.TAKEN_OUT_MOMENTUM, f"{name} Taken Out", None)
             text += f" The group gains {M.TAKEN_OUT_MOMENTUM} Momentum (now {new})."
-        await public(interaction, text)
+            if log_id:
+                from .ui import UndoLogButton
+
+                view = discord.ui.View(timeout=None)
+                view.add_item(UndoLogButton(log_id))
+        await public(interaction, text, view=view)
         await record(ctx, ctx.game, f"{char.name} was Taken Out.", character_id=char.id)
         return f"{name} is Taken Out."
     if level not in open_boxes:

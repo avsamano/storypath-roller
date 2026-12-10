@@ -50,41 +50,6 @@ async def context(interaction: discord.Interaction) -> Ctx:
                is_sg(interaction.user, campaign))
 
 
-def require_sg(ctx: Ctx) -> None:
-    if not ctx.sg:
-        raise UserError("Only this campaign's SG can do that. The SG is whoever has Manage Threads in this channel's own permissions.")
-
-
-def require_session(ctx: Ctx) -> Session:
-    if ctx.session is None:
-        raise UserError("There's no session in this thread. The SG can start one from /sg.")
-    return ctx.session
-
-
-async def pick_character(ctx: Ctx, name: str | None, *, for_roll: bool = True) -> Character:
-    """Find the named character, or the user's only playable character."""
-    store = ctx.store
-    if name:
-        char = await store.find_character(ctx.game.channel_id, name)
-        if char is None:
-            raise UserError(f"No character called {name} in this game.")
-    else:
-        mine = [c for c in await store.owned(ctx.game.channel_id, ctx.user.id) if c.status == "active"]
-        if len(mine) == 1:
-            char = mine[0]
-        elif not mine:
-            raise UserError("You don't have an active character in this game. Run /character to import one.")
-        else:
-            raise UserError("You have more than one character here. Pick one with the character option.")
-    if char.owner_id != ctx.user.id and not ctx.sg:
-        raise UserError(f"{char.sheet.roll_name} isn't your character.")
-    if for_roll and char.status in ("away", "retired", "dead") and not ctx.sg:
-        raise UserError(f"{char.sheet.roll_name} is {char.status} and can't roll. The SG can change that in /sg Players.")
-    if for_roll and char.status == "npc" and not ctx.sg:
-        raise UserError(f"{char.sheet.roll_name} is an NPC. Only the SG rolls for NPCs.")
-    return char
-
-
 async def record(ctx_or_bot, game: Game, text: str, *, channel_id: int | None = None,
                  character_id: int | None = None, embed: discord.Embed | None = None) -> int:
     """Save an event for the history in /sg Settings, and copy it to the SG log channel if the game has one. Returns the event's id."""

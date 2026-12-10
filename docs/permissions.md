@@ -12,7 +12,7 @@ Each campaign lives in its own channel, and the bot keeps a separate game for ea
 - The bot only counts a grant set on the campaign channel itself. Server-wide permissions, including Administrator, don't count, so admins and moderators aren't SGs everywhere.
 - A member-specific deny beats a role's allow, the same way Discord's own permissions work.
 - A grant on a category makes the person SG of every synced channel in that category.
-- A channel can have more than one SG. Any of them can use SG commands and approve or veto Momentum votes.
+- A channel can have more than one SG. Any of them can use `/sg` and approve or veto Momentum votes.
 - Adding a co-SG or handing a game to someone new is a change to the channel's permissions. The bot needs no command for it.
 
 ## Players

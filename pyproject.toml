@@ -10,7 +10,7 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [
-    "discord.py>=2.4,<3",
+    "discord.py>=2.7,<3",
     "aiosqlite>=0.20",
     "PyYAML>=6.0",
     "Pillow>=10.1",

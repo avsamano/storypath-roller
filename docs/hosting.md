@@ -32,7 +32,7 @@ The published image runs on both Intel/AMD and ARM machines.
 | Send Messages | Posting rolls, votes, and sheet changes |
 | Send Messages in Threads | Posting in session threads |
 | Embed Links | Roll results and the Momentum tracker |
-| Attach Files | Sending sheet templates and exports |
+| Attach Files | The dice animation on rolls and initiative, sheet templates, and sheet downloads |
 | Read Message History | Updating its own earlier posts |
 | Pin Messages | Pinning the Momentum tracker in each session thread |
 | Manage Threads | The **Archive thread** button when a session ends. Optional |
@@ -106,7 +106,7 @@ One copy of the bot can run any number of campaigns in the same server, each in 
 
 Pull the newest image and recreate the container, keeping the same `/data` folder. With Compose, that's `docker compose pull` and then `docker compose up -d`. Commands re-register by themselves.
 
-`latest` always points at the newest release. To stay on one version, use its number as the tag instead, like `0.1.0`. To stay on a minor version and still get fixes, use a tag like `0.1`.
+`latest` always points at the newest release. To stay on one version, use its number as the tag instead, like `0.3.4`. To stay on a minor version and still get fixes, use a tag like `0.3`.
 
 ## Data and Backups
 

@@ -1,6 +1,6 @@
 # Roadmap
 
-These features are planned for after the first release. Suggestions are welcome, and the order can change.
+These features are planned for later versions. Suggestions are welcome, and the order can change.
 
 | Feature | What it would do | Rules |
 | --- | --- | --- |
