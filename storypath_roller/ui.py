@@ -142,7 +142,7 @@ class RollPanel(HostedView):
             # A plain pool, for a roll that isn't built from the sheet.
             pool, label = s.dice, f"{s.dice} dice"
         elif not s.attribute or not s.skill:
-            raise UserError("Pick an Attribute and a Skill first. For plain dice, use Dice + on the More page.")
+            raise UserError("Pick an Attribute and a Skill first. For plain dice, use Dice + on the Adjust page.")
         else:
             pool = sheet.trait_value(s.attribute) + sheet.trait_value(s.skill) + s.dice
             label = f"{trait_label(s.attribute, sheet)} + {trait_label(s.skill, sheet)}"
@@ -199,7 +199,7 @@ class RollPanel(HostedView):
             e.description = "\n".join(lines)
         except UserError:
             e.description = ("Pick an Attribute and a Skill, or a saved roll.\n"
-                             "For plain dice that aren't on your sheet, press More and use Dice +.")
+                             "For plain dice that aren't on your sheet, press Adjust and use Dice +.")
         info = [f"Inspiration {self.res.inspiration}"]
         if self.ctx.session:
             info.append(f"Momentum pool {self.ctx.session.momentum}, spend up to {self.max_momentum()}")
