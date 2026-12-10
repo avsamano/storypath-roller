@@ -213,6 +213,10 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         mom_hits = sum(1 for d in dice if d.momentum and f >= d.settle and d.value >= target)
         return base_hits, mom_hits
 
+    GLIDE = 9  # frames a die takes to move to a new row
+    last_pos: list[tuple[float, float] | None] = [None] * len(dice)
+    last_row: list[int | None] = [None] * len(dice)
+    glides: dict[int, tuple[tuple[float, float], int]] = {}
     frames = []
     for f in range(total + 1):
         img = Image.new("RGB", (w * SS, h * SS), BG)
@@ -242,15 +246,36 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 row = max(0, shown - 1) // PER_ROW
             rows_of.setdefault(row, []).append(i)
         positions = [(0.0, 0.0)] * len(dice)
+        row_of = [0] * len(dice)
         for row, members in rows_of.items():
             visible = sum(present[i] for i in members)
             left = (w - (visible * DIE + max(0.0, visible - 1) * GAP)) / 2
             x = 0.0
             for i in members:
                 positions[i] = (left + x + DIE / 2 * present[i], PAD + DIE / 2 + row * step)
+                row_of[i] = row
                 x += present[i] * step
+        # A die that changes rows glides there from where it was, instead of jumping.
+        for i in range(len(dice)):
+            if last_row[i] is not None and row_of[i] != last_row[i] and present[i] > 0:
+                glides[i] = (last_pos[i], f)
+            if i in glides:
+                (fx, fy), began = glides[i]
+                t = (f - began) / GLIDE
+                if t >= 1 or f >= total:
+                    del glides[i]
+                else:
+                    e = _ease(t)
+                    tx, ty = positions[i]
+                    positions[i] = (fx + (tx - fx) * e, fy + (ty - fy) * e)
+            last_row[i] = row_of[i]
+            last_pos[i] = positions[i]
 
-        for i, die in enumerate(dice):
+        # Dice moving to a new row are drawn last, a little bigger, as if picked up and set down on top.
+        lift = {i: math.sin(min(1.0, (f - began) / GLIDE) * math.pi) for i, (_, began) in glides.items()}
+        order = [i for i in range(len(dice)) if i not in lift] + list(lift)
+        for i in order:
+            die = dice[i]
             if f < die.start and f < total:
                 continue
             cx, cy = positions[i][0] * SS, positions[i][1] * SS
@@ -282,7 +307,8 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 if fade:
                     _burst(d, cx, cy, r * (1.0 + 0.9 * b), points=12, inner=0.55, angle=boom * 0.15, fade=fade)
                 pop = 1.0 + 0.18 * math.sin(min(boom, 6) / 6 * math.pi)
-            _draw_die(d, cx, cy, r * pop, die.value, momentum=die.momentum, state=state, glow=glow)
+            _draw_die(d, cx, cy, r * pop * (1 + 0.12 * lift.get(i, 0.0)), die.value, momentum=die.momentum,
+                      state=state, glow=glow)
         for i, die in enumerate(dice):
             if die.bonus and (f >= die.settle or f >= total):
                 _burst(d, positions[i][0] * SS - r * 0.78, positions[i][1] * SS - r * 0.78, 13 * SS, points=8)
