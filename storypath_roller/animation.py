@@ -67,6 +67,8 @@ class _Die:
     settle: int
     spin: float
     burst: int = -100  # when this die's explosion bursts, for a die that explodes
+    room: int = -100  # when the dice beside a bonus die start sliding apart to make room for it
+    room_len: int = 4  # how many frames that takes
 
 
 def _ease(p: float) -> float:
@@ -148,21 +150,25 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
         if waves:
             last = max(grid[ci, 0].settle for ci in range(len(chains))) if chains else first_settle
             depth = max((len(c) for c in chains), default=0)
+            # Each wave runs in three steps that never overlap: the dice burst while nothing moves, then the
+            # dice slide apart to open gaps, then the bonus dice drop into the gaps one after another.
             for k in range(1, depth):
                 wave = [ci for ci, chain in enumerate(chains) if len(chain) > k]
-                begin = last + 6
+                burst = last + 6
+                room = burst + 9
                 for j, ci in enumerate(wave):
                     die = grid[ci, k]
-                    die.start = begin + j
-                    die.settle = die.start + 8
-                    grid[ci, k - 1].burst = die.start
+                    grid[ci, k - 1].burst = burst
+                    die.room, die.room_len = room, 7
+                    die.start = room + 8 + j * 2
+                    die.settle = die.start + 9
                 last = max(grid[ci, k].settle for ci in wave)
         else:
             for ci, chain in enumerate(chains):
                 for k in range(1, len(chain)):
                     parent = grid[ci, k - 1]
                     die = grid[ci, k]
-                    die.start = parent.settle
+                    die.start = die.room = parent.settle
                     die.settle = die.start + 8
                     parent.burst = parent.settle
         return max((d.settle for d in dice[start_at:]), default=first_settle)
@@ -217,7 +223,8 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
             d.line([(0, gy), (w * SS, gy)], fill=GRID, width=1)
 
         # Where each die sits. Bonus dice push the dice after them over as they arrive.
-        present = [1.0 if not die.bonus else min(1.0, max(0.0, (f - die.start) / 4)) for die in dice]
+        present = [1.0 if not die.bonus else _ease(min(1.0, max(0.0, (f - die.room) / die.room_len)))
+                   for die in dice]
         if f >= total:
             present = [1.0] * len(dice)
         # Every row is centered, so dice spread out from the middle as bonus dice arrive.
