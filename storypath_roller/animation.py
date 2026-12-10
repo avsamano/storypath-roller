@@ -159,8 +159,10 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
                 for j, ci in enumerate(wave):
                     die = grid[ci, k]
                     grid[ci, k - 1].burst = burst
-                    die.room, die.room_len = room, 7
-                    die.start = room + 8 + j * 2
+                    # The gaps open at the same unhurried pace as a die gliding to a new row, and the
+                    # bonus dice wait until both are done.
+                    die.room, die.room_len = room, 12
+                    die.start = room + 15 + j * 2
                     die.settle = die.start + 9
                 last = max(grid[ci, k].settle for ci in wave)
         else:
@@ -213,7 +215,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         mom_hits = sum(1 for d in dice if d.momentum and f >= d.settle and d.value >= target)
         return base_hits, mom_hits
 
-    GLIDE = 9  # frames a die takes to move to a new row
+    GLIDE = 14  # frames a die takes to move to a new row, about a second
     last_pos: list[tuple[float, float] | None] = [None] * len(dice)
     last_row: list[int | None] = [None] * len(dice)
     glides: dict[int, tuple[tuple[float, float], int]] = {}
