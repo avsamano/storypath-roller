@@ -53,3 +53,15 @@ def test_explosions_past_ten_dice_wrap_to_a_second_row():
                    [[10] * 9 + [3], [5], [8]]):  # three dice, one cascades nine times
         data, _ = A.render(chains, seed=1)
         assert Image.open(io.BytesIO(data)).height > one_row
+
+
+def test_chains_stay_on_one_row():
+    from storypath_roller.animation import _Die, _pack
+
+    def die(chain):
+        return _Die(5, False, False, False, 0, 0, 0.0, chain=chain)
+
+    dice = [die((False, i)) for i in range(8)] + [die((False, 8))] * 3 + [die((False, 9))]
+    rows = _pack(dice, lambda m: True)
+    assert rows[8:11] == [1, 1, 1]  # the three-die chain moves whole to the second row
+    assert rows[:8] == [0] * 8

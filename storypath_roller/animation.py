@@ -76,6 +76,31 @@ class _Die:
     room_len: int = 4  # how many frames that takes
 
 
+def _pack(dice: list[_Die], counted) -> list[int]:
+    """The row for each die. A chain stays together, moving whole to the next row when it doesn't fit.
+
+    counted(i) says whether die i takes up a spot yet. A bonus die still on its way sits with its chain.
+    Only a chain longer than a whole row splits.
+    """
+    rows: list[int] = []
+    row, used, i = 0, 0, 0
+    while i < len(dice):
+        j = i
+        while j < len(dice) and dice[j].chain == dice[i].chain:
+            j += 1
+        size = sum(1 for m in range(i, j) if counted(m))
+        if size and used and used + size > PER_ROW:
+            row, used = row + 1, 0
+        for m in range(i, j):
+            if counted(m):
+                if used >= PER_ROW:
+                    row, used = row + 1, 0
+                used += 1
+            rows.append(row)
+        i = j
+    return rows
+
+
 def _clear_path_order(movers: list[int], start, end) -> list[int]:
     """Order dice so each one moves into a spot that's already clear.
 
@@ -182,12 +207,8 @@ def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: r
             counted = {id(grid[ci, 0]) for ci in range(len(chains))}
 
             def rows_by_die():
-                rows, n = {}, 0
-                for die in order:
-                    if id(die) in counted:
-                        rows[id(die)] = n // PER_ROW
-                        n += 1
-                return rows
+                packed = _pack(order, lambda m: id(order[m]) in counted)
+                return {id(die): packed[m] for m, die in enumerate(order) if id(die) in counted}
 
             for k in range(1, depth):
                 wave = [ci for ci, chain in enumerate(chains) if len(chain) > k]
@@ -247,7 +268,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
     starting = len(base) + len(momentum)
     single_row = max(n_final, starting) <= PER_ROW
     slots = max(n_final, min(starting + SPARE, PER_ROW)) if single_row else PER_ROW
-    rows = 1 if single_row else math.ceil(n_final / PER_ROW)
+    rows = 1 if single_row else max(_pack(dice, lambda m: True)) + 1
     step = DIE + GAP
     w = PAD * 2 + slots * DIE + (slots - 1) * GAP
     h = PAD * 2 + rows * DIE + (rows - 1) * GAP + CAPTION
@@ -285,15 +306,11 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         # Rows break every PER_ROW dice that are showing, so no row runs past the edge. A bonus die that's
         # still arriving takes its place right away, and the row widens as it slides in.
         rows_of: dict[int, list[int]] = {}
-        shown = 0
-        for i in range(len(dice)):
-            if single_row:
-                row = 0
-            elif not dice[i].bonus or f >= dice[i].wrap or f >= total:
-                row = shown // PER_ROW
-                shown += 1
-            else:
-                row = max(0, shown - 1) // PER_ROW
+        if single_row:
+            packed = [0] * len(dice)
+        else:
+            packed = _pack(dice, lambda m: not dice[m].bonus or f >= dice[m].wrap or f >= total)
+        for i, row in enumerate(packed):
             rows_of.setdefault(row, []).append(i)
         positions = [(0.0, 0.0)] * len(dice)
         row_of = [0] * len(dice)
@@ -343,18 +360,23 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
         # Under each die that exploded and the bonus dice it set off, a bracket joins them as one chain.
         # A chain that wraps onto the next row gets a piece of bracket on each row.
         if marks:
-            chains_now: dict[tuple, list[int]] = {}
+            chains_all: dict[tuple, list[int]] = {}
             for i, die in enumerate(dice):
-                if f >= die.settle or f >= total:
-                    chains_now.setdefault(die.chain, []).append(i)
-            for members in chains_now.values():
+                chains_all.setdefault(die.chain, []).append(i)
+            for members in chains_all.values():
                 if len(members) < 2:
+                    continue
+                # The bracket waits until the chain's last bonus die lands, then draws in left to right.
+                done = max(dice[i].settle for i in members)
+                grow = 1.0 if f >= total else _ease(min(1.0, max(0.0, (f - done) / 5)))
+                if f < done and f < total:
                     continue
                 by_row: dict[float, list[float]] = {}
                 for i in members:
                     by_row.setdefault(round(positions[i][1]), []).append(positions[i][0])
                 for y, xs in by_row.items():
                     x0, x1 = (min(xs) - DIE * 0.42) * SS, (max(xs) + DIE * 0.42) * SS
+                    x1 = x0 + (x1 - x0) * max(grow, 0.02)
                     yb = (y + DIE * 0.56) * SS
                     color = _mix(BG, BURST, 0.75)
                     d.line([(x0, yb - 6 * SS), (x0, yb), (x1, yb), (x1, yb - 6 * SS)], fill=color, width=3 * SS,
