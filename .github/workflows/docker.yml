@@ -92,7 +92,7 @@ jobs:
           docker run --rm "$image" python -c "from storypath_roller import animation as A; d, n = A.render([[9], [10, 8], [1]]); assert n == 'roll.gif' and len(d) > 1000; print('dice ok', len(d))"
 
           echo "Has the character template:"
-          docker run --rm "$image" python -c "from storypath_roller.commands.setup import template_text; assert 'attributes' in template_text(); print('template ok')"
+          docker run --rm "$image" python -c "from storypath_roller.home import template_text; assert 'attributes' in template_text(); print('template ok')"
 
           echo "Honors TZ:"
           zone="$(docker run --rm -e TZ=America/New_York "$image" python -c "import time; time.tzset(); print(time.tzname[0])")"
