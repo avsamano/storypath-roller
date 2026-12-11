@@ -281,7 +281,7 @@ async def pictures():
 
     # Roll panel
     rp = RollPanel(ctx(), MARA, Resources(1, 3, [], False),
-                   PanelState(char_id=1, attribute="presence", skill="persuasion", enh=1, note="Talking the bouncer down"))
+                   PanelState(char_id=1, attribute="presence", skill="persuasion", bonuses=["Negotiation"], note="Talking the bouncer down"))
     shots.append(("roll-panel.png", message(embeds=[rp.embed()], view=rp, ephemeral=True), None))
 
     # A roll result on its own
