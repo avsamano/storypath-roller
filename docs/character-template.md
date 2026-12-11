@@ -23,6 +23,7 @@ To change a character later, open `/character` → Sheet. **Download** gives you
 - **Tier** sets the target number.
 - **Stamina** builds the injury track.
 - **Anything with an `enhancement` value** shows up in the roll panel's Bonuses list. That covers Edges, Gifts, gear, weapons, and Path contacts. Specialties work out their own value.
+- **Path contacts** add their dots as Enhancement when their tag fits. A contact starts at 1 dot, and its dots come from its Path's dots, so a Path rated 1 has a 1-dot contact. Left blank, `enhancement` counts as 1. The bot warns you if a contact is worth more than its Path's rating.
 - **Gifts and Skill Tricks** carry their Inspiration or Momentum cost, so using one takes the right amount. A Gift with no cost listed is free. A Skill Trick with no cost listed costs 1 Momentum, as the book says.
 - **Saved roll setups** (`quick_rolls`) sit at the top of the roll panel. Their `skill` can also be a Path name. You can write them here, or save them from the roll panel with Save Roll Setup, which adds them to this file for you.
 - **`secret: true`** on any item hides it from other players. Only you and the SG see it.
@@ -98,7 +99,7 @@ paths:
     contact:
       name: ""
       tag: ""
-      enhancement: 2
+      enhancement: 1  # The contact's dots. Starts at 1
     notes: ""
 
 edges:

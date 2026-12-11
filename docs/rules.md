@@ -10,6 +10,7 @@ The bot uses the Trinity Continuum Core Rulebook as written. Page numbers are th
 | Enhancement | Adds Enhancement as extra successes, but only when the dice rolled at least one success | 71 |
 | Difficulty | Defaults to 1 when the SG sets none. Leftover successes after Difficulty and Complications set the degree of success | 72 |
 | Degree of success | Labels leftover successes as Basic, Competent, Well Done, Amazing, or Sublime for 0 to 4+ | 72 |
+| Stunts | Reminds you that extra successes can go to a Stunt that complicates, enhances, or defends. Which one is up to the table | 72 |
 | Complications | Shows whether the roll had enough successes left to buy them all off | 72 |
 | Opposed rolls | Uses the lower success count as the Difficulty for the higher one | 72 |
 | Failure and botch | Adds 1 Momentum on a failure. A botch is zero successes with at least one 1, and adds 2 Momentum | 73 |
@@ -17,6 +18,7 @@ The bot uses the Trinity Continuum Core Rulebook as written. Page numbers are th
 | Momentum dice | Adds 1 die per Momentum spent, before or after the roll, in a single spend per roll | 73 |
 | Specialties | Worth 1 Enhancement with 3 dots in the Skill, plus 1 for each dot above 3 | 45 |
 | Skill Tricks | Cost 1 Momentum unless the sheet says otherwise | 45 |
+| Path contacts | Add the contact's dots as Enhancement when its tag fits. A contact starts at 1 dot, and the bot warns when one is worth more than its Path's rating | 40 |
 | Injury Conditions | Bruised +1, Injured +2, Maimed +4 as a Complication. Only the worst one applies to a roll | 106 |
 | Injury track | Bruised, Injured, Maimed, then Taken Out. Stamina 3 adds an Injured box and Stamina 5 adds a Bruised box | 106 |
 | Taken Out | Adds 3 Momentum when a character is Taken Out | 107 |
@@ -41,5 +43,7 @@ The book leaves room on a few points, so the bot handles them this way:
 - **Bonuses can be added after the roll.** Enhancement adds to the successes and never changes the dice, so a forgotten bonus added afterward gives the same result as picking it first. The post marks it as added after the roll. If that turns a failure into a success, the failure's Consolation comes back out.
 - **Opposed NPCs can have Enhancement too.** The SG can add it to the NPC's side after the roll. It counts only when the NPC rolled at least one success, the same as for players.
 - **Rolls outside a session** use sheets but don't change Momentum or characters.
+- **One Inspiration effect a turn is up to the table.** The book allows one effect with Inspiration each turn (p. 153). The bot charges for Facets and Gifts but doesn't stop a second effect in the same turn.
+- **Complications are bought off together.** The book lets you spend on each Complication separately. The result shows whether there were enough successes for all of them, and the table decides which to buy when there aren't.
 
 The bot currently covers Talents. Other tiers' powers and resources are on the [Roadmap](roadmap.md).

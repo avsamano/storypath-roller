@@ -63,7 +63,7 @@ paths:
     contact:
       name: ""
       tag: ""         # The contact's story tag
-      enhancement: 2  # What calling on this contact adds when the tag fits
+      enhancement: 1  # The contact's dots: what it adds when the tag fits. Starts at 1
     notes: ""
 
 # enhancement is optional. Fill it in when the Edge adds successes to a roll,

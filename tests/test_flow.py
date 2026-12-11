@@ -357,7 +357,7 @@ async def test_bonus_after_roll_turns_failure_into_success(world):
     embed = msg.kwargs["embed"]
     bonuses = next(f.value for f in embed.fields if f.name == "Bonuses")
     assert "Keen Sense (Sight) +2 added after the roll" in bonuses
-    assert "1 extra success to spend, like a new fact" in embed.description
+    assert "1 extra success to spend, like on a Stunt to complicate, enhance, or defend" in embed.description
     events = [r["text"] for r in await world.store.events(GAME)]
     assert "Storm added Keen Sense (Sight) +2 to Ana's roll after it was rolled." in events
 

@@ -52,7 +52,7 @@ def extras(out: Outcome, hidden_difficulty: bool = False, hint: bool = False) ->
         if out.leftover:
             text = f"{out.leftover} extra {'success' if out.leftover == 1 else 'successes'} to spend"
             if hint:
-                text += ", like a new fact, an opening, or a stronger effect"
+                text += ", like on a Stunt to complicate, enhance, or defend"  # the three basic Stunts (p. 72)
             items.append(text)
         comps = ", ".join(f"+{c}" for c in out.complications)
         word = "Complication" if len(out.complications) == 1 else "Complications"

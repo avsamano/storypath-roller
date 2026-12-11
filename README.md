@@ -26,7 +26,7 @@ It currently covers Talents.
 "Talking the bouncer down"
 Competent success
 2 successes + 1 Enhancement = 3 vs Difficulty 2
-• 1 extra success to spend, like a new fact, an opening, or a stronger effect
+• 1 extra success to spend, like on a Stunt to complicate, enhance, or defend
 Dice: [10→7] [9] [7] [5] [3] [1]
 Momentum 4/12
 ```

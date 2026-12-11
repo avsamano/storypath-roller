@@ -271,8 +271,12 @@ def from_dict(data: dict) -> Sheet:
         secret = bool(item.get("secret"))
         paths.append(Path(pname, norm(item.get("type") or ""), rating, pskills, contact, secret))
         if isinstance(contact, dict) and str(contact.get("name") or "").strip():
-            value = contact.get("enhancement", 2)
-            value = _int(value, f"Path {pname} contact enhancement", problems, 0, 10, default=2)
+            # A Contact adds its dots as Enhancement. Its dots come from the Path's dots, and start at 1 (p. 40).
+            value = contact.get("enhancement", 1)
+            value = _int(value, f"Path {pname} contact enhancement", problems, 0, 10, default=1)
+            if value > rating:
+                warnings.append(f"Contact {str(contact['name']).strip()} adds {value} Enhancement, but a Contact's "
+                                f"dots come from its Path's, and {pname} is rated {rating}.")
             if value:
                 tag = str(contact.get("tag") or "").strip()
                 bonuses.append(Bonus(str(contact["name"]).strip(), value, "contact", f"when the tag fits: {tag}" if tag else "", secret or bool(contact.get("secret"))))

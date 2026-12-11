@@ -65,3 +65,15 @@ def test_setup_limit():
         text, sheet, _ = S.save_setup(text, sheet, f"Setup {len(sheet.quick_rolls)}", "intellect", "enigmas", [])
     with pytest.raises(S.SheetError):
         S.save_setup(text, sheet, "One too many", "intellect", "enigmas", [])
+
+
+def test_contacts_add_their_dots_and_warn_past_the_path_rating():
+    # A Contact adds its dots as Enhancement, starting at 1, and its dots come from the Path's (p. 40).
+    sheet = S.parse(EXAMPLE)
+    contacts = [b for b in sheet.bonuses if b.kind == "contact"]
+    assert contacts and all(b.value == 1 for b in contacts)
+    assert not [w for w in sheet.warnings if "Contact" in w]
+    blank = EXAMPLE.replace("      enhancement: 1\n", "", 1)
+    assert [b for b in S.parse(blank).bonuses if b.kind == "contact"][0].value == 1
+    high = EXAMPLE.replace("      enhancement: 1\n", "      enhancement: 2\n", 1)
+    assert any("rated 1" in w for w in S.parse(high).warnings)

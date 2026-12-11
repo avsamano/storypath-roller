@@ -107,7 +107,7 @@ def test_example_sheet_loads():
     assert sheet.roll_name == "Mara"
     assert sheet.target == 8
     assert sheet.bonus("Bargaining").value == 1
-    assert sheet.bonus("Dee").value == 2
+    assert sheet.bonus("Dee").value == 1  # a 1-dot Contact (p. 40)
     assert sheet.bonus("Jules").secret
     assert sheet.injury_track() == ["bruised", "injured", "injured", "maimed"]
     assert sheet.quick_rolls[3].skill == "path:the_fixer"
