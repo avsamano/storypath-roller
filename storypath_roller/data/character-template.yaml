@@ -124,8 +124,9 @@ aspirations:
   - text: ""
     term: short       # short or long
 
-# Saved rolls appear at the top of the roll panel. bonuses names items from
-# your specialties, edges, gear, weapons, or path contacts.
+# Saved roll setups appear at the top of the roll panel. You can also save them
+# there with Save Roll Setup. bonuses names items from your specialties, edges,
+# gifts, gear, weapons, or path contacts.
 quick_rolls:
   - name: ""
     attribute: ""

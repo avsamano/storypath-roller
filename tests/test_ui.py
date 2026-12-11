@@ -126,8 +126,15 @@ async def test_panel_needs_traits():
 async def test_roll_view_buttons():
     view = roll_view(7, vote_id=3, can_spend=False, can_reroll=True)
     ids = [c.custom_id for c in view.children]
-    assert ids == ["sp:vote:3:y", "sp:vote:3:n", "sp:reroll:7"]
-    assert roll_view(7, vote_id=None, can_spend=False, can_reroll=False) is None
+    assert ids == ["sp:vote:3:y", "sp:vote:3:n", "sp:reroll:7", "sp:bonus:7"]
+    assert roll_view(7, vote_id=None, can_spend=False, can_reroll=False, can_bonus=False) is None
+    # Votes, then the roller's buttons, then the SG's, never more than three a row.
+    full = roll_view(7, vote_id=3, can_spend=True, can_reroll=True, sg=True)
+    rows = {}
+    for c in full.children:
+        rows.setdefault(c.row, []).append(c.custom_id)
+    assert rows == {0: ["sp:vote:3:y", "sp:vote:3:n"], 1: ["sp:spend:7", "sp:reroll:7", "sp:bonus:7"],
+                    2: ["sp:sgroll:7"]}
 
 
 def test_render_pending_and_final():
@@ -174,11 +181,18 @@ async def test_character_panel_screens_fit():
     res = Resources(1, 2, ["injured"], False)
     for sg_mode in (False, True):
         panel = home.CharacterPanel(home_ctx(), chars, chars[0], res, sg_mode=sg_mode, back=None if not sg_mode else (lambda i, n=None: None))
-        for screen in ("home", "inspiration", "injuries", "sheet", "view", "more", "history"):
+        for screen in ("home", "inspiration", "injuries", "sheet", "view", "more", "history", "setups"):
             panel.screen = screen
             panel.rebuild()
             fits(panel)
             assert panel.embed().title
+        panel.screen = "setups"
+        assert "Talk a price down" in panel.embed().description
+        assert "Save Roll Setup" in panel.embed().description
+        panel.setup_pick = "Shoot"
+        panel.rebuild()
+        fits(panel)
+        assert not next(b for b in panel.children if getattr(b, "label", "") == "Remove Setup").disabled
     empty = home.CharacterPanel(home_ctx(), [], None, None)
     fits(empty)
     assert "Import Sheet" in [b.label for b in empty.children]
@@ -225,3 +239,58 @@ def test_result_card_leads_with_the_result():
     assert embed.description.startswith("## Botch")
     assert "• +2 Momentum to the pool" in embed.description
     assert plain.startswith("Rafa: Botch")
+
+
+def test_bonuses_button_shows_count():
+    panel = make_panel()
+    total = len(panel.sheet.bonuses)
+    label = next(i.label for i in panel.children if getattr(i, "label", "") and i.label.startswith("Bonuses"))
+    assert label == f"Bonuses ({total}) ▸"
+    first = panel.sheet.bonuses[0].name
+    panel = make_panel(bonuses=[first])
+    label = next(i.label for i in panel.children if getattr(i, "label", "") and i.label.startswith("Bonuses"))
+    assert label == f"Bonuses 1 of {total} ▸"
+
+
+def test_save_roll_setup_needs_a_pool_and_explains_itself():
+    from storypath_roller.ui import SaveSetupButton, SaveSetupModal
+
+    panel = make_panel()
+    button = next(i for i in panel.children if isinstance(i, SaveSetupButton))
+    assert button.disabled and button.label == "Save Roll Setup"
+    fits(panel)
+    first = panel.sheet.bonuses[0]
+    panel = make_panel(attribute="cunning", skill="enigmas", bonuses=[first.name], note="Eyes on it")
+    button = next(i for i in panel.children if isinstance(i, SaveSetupButton))
+    assert not button.disabled
+    modal = SaveSetupModal(panel)
+    text = next(i for i in modal.children if isinstance(i, discord.ui.TextDisplay)).content
+    assert "Cunning + Enigmas" in text and first.label in text and "your note" in text
+    assert "dice are rolled fresh every time" in text
+
+
+async def test_save_roll_setup_saves_to_the_sheet():
+    from storypath_roller.ui import SaveSetupModal
+
+    panel = make_panel(attribute="cunning", skill="enigmas", note="Eyes on it")
+    saved = {}
+
+    async def get_character(cid):
+        return Character(1, 100, 5, "Mara Okafor", "active", saved.get("text", EXAMPLE), 3, [], False, None)
+
+    async def update_sheet_yaml(cid, text, name=None):
+        saved["text"] = text
+
+    panel.ctx.store = SimpleNamespace(get_character=get_character, update_sheet_yaml=update_sheet_yaml)
+    modal = SaveSetupModal(panel)
+    modal.setup_name._value = "Search the scene"
+    edits = []
+
+    async def edit_message(**kwargs):
+        edits.append(kwargs)
+
+    await modal._run(SimpleNamespace(response=SimpleNamespace(edit_message=edit_message)))
+    assert "name: Search the scene" in saved["text"]
+    assert panel.sheet.quick_rolls[int(panel.state.quick)].name == "Search the scene"
+    assert edits[0]["embed"].description.startswith("✓ Saved roll setup: Search the scene.")
+    assert panel.saved_note is None  # shown once

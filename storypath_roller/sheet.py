@@ -331,16 +331,16 @@ def from_dict(data: dict) -> Sheet:
         attr = norm(item.get("attribute"))
         skill = norm(item.get("skill"))
         if attr not in ATTRIBUTES:
-            problems.append(f"Quick roll {qname} needs an Attribute, not {item.get('attribute')!r}.")
+            problems.append(f"Saved roll setup {qname} needs an Attribute, not {item.get('attribute')!r}.")
         if skill not in SKILLS:
             if any(norm(p.name) == skill for p in paths):
                 skill = "path:" + skill
             else:
-                problems.append(f"Quick roll {qname} needs a Skill or Path name, not {item.get('skill')!r}.")
+                problems.append(f"Saved roll setup {qname} needs a Skill or Path name, not {item.get('skill')!r}.")
         names = []
         for bname in _list(item.get("bonuses")):
             if norm(bname) not in seen:
-                problems.append(f"Quick roll {qname} uses bonus {bname!r}, which isn't on the sheet.")
+                problems.append(f"Saved roll setup {qname} uses bonus {bname!r}, which isn't on the sheet.")
             names.append(str(bname))
         quick_rolls.append(QuickRoll(qname, attr, skill, names, str(item.get("note") or "")))
 
@@ -414,3 +414,112 @@ def public_view(sheet: Sheet, include_secret: bool) -> dict:
         return value
 
     return strip(sheet.raw)
+
+
+# Saved roll setups. These edit the sheet's own text, so the player's comments and layout stay.
+
+MAX_SETUPS = 25  # what fits in one dropdown
+
+
+def _round_trip():
+    from ruamel.yaml import YAML
+
+    y = YAML()
+    y.preserve_quotes = True
+    y.width = 4096
+    y.indent(mapping=2, sequence=4, offset=2)  # "  - name:", like the template
+    return y
+
+
+def _edit_setups(text: str, change) -> tuple[str, "Sheet"]:
+    import io
+
+    from ruamel.yaml.comments import CommentedSeq
+
+    y = _round_trip()
+    data = y.load(text)
+    if not isinstance(data, dict):
+        raise SheetError(["The sheet doesn't look like a character template."])
+    current = data.get("quick_rolls")
+    setups = CommentedSeq()
+    for item in current if isinstance(current, list) else []:
+        # Drop the template's blank example entry.
+        if isinstance(item, dict) and not str(item.get("name") or "").strip():
+            continue
+        setups.append(item)
+    change(setups)
+    data["quick_rolls"] = setups
+    out = io.StringIO()
+    y.dump(data, out)
+    new_text = _blank_line_after(out.getvalue(), "quick_rolls:")
+    return new_text, parse(new_text)
+
+
+def _blank_line_after(text: str, key: str) -> str:
+    """Keep a blank line between a section and the next top-level key."""
+    lines = text.split("\n")
+    inside = False
+    for i, line in enumerate(lines):
+        if line.startswith(key):
+            inside = True
+            continue
+        if inside and line and not line[0].isspace() and not line.startswith(("-", "#")):
+            if lines[i - 1].strip():
+                lines.insert(i, "")
+            break
+    return "\n".join(lines)
+
+
+def save_setup(text: str, sheet: "Sheet", name: str, attribute: str, skill: str,
+               bonuses: list[str], note: str = "") -> tuple[str, "Sheet", bool]:
+    """Add a saved roll setup to a sheet, or replace the one with the same name.
+    Returns the new text, the new sheet, and whether one was replaced."""
+    from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+    name = name.strip()
+    if not name:
+        raise SheetError(["Give the setup a name."])
+    if skill.startswith("path:"):
+        path = next((p for p in sheet.paths if norm(p.name) == skill[5:]), None)
+        if path is None:
+            raise SheetError(["That Path isn't on the sheet anymore."])
+        skill_text = path.name
+    else:
+        skill_text = display(skill)
+    entry = CommentedMap()
+    entry["name"] = name
+    entry["attribute"] = display(attribute)
+    entry["skill"] = skill_text
+    if bonuses:
+        names = CommentedSeq(bonuses)
+        names.fa.set_flow_style()
+        entry["bonuses"] = names
+    if note.strip():
+        entry["note"] = note.strip()
+    replaced = False
+
+    def change(setups):
+        nonlocal replaced
+        for i, item in enumerate(setups):
+            if isinstance(item, dict) and norm(item.get("name")) == norm(name):
+                setups[i] = entry
+                replaced = True
+                return
+        if len(setups) >= MAX_SETUPS:
+            raise SheetError([f"A sheet can hold {MAX_SETUPS} saved roll setups. Remove one first."])
+        setups.append(entry)
+
+    new_text, new_sheet = _edit_setups(text, change)
+    return new_text, new_sheet, replaced
+
+
+def remove_setups(text: str, names: list[str]) -> tuple[str, "Sheet"]:
+    """Remove saved roll setups by name."""
+    gone = {norm(n) for n in names}
+
+    def change(setups):
+        keep = [item for item in setups if not (isinstance(item, dict) and norm(item.get("name")) in gone)]
+        setups.clear()
+        setups.extend(keep)
+
+    return _edit_setups(text, change)

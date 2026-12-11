@@ -21,7 +21,7 @@ Below that are six buttons:
 | Inspiration | Spends Inspiration, or uses a Gift from a list |
 | Injuries | Takes or heals a Condition |
 | Momentum | Starts a vote to spend Momentum, such as on a Skill Trick |
-| Sheet | Views, downloads, or replaces your sheet, or gets the blank template |
+| Sheet | Views, downloads, or replaces your sheet, manages your saved roll setups, or gets the blank template |
 | More | Rolls initiative with the dice animation, shows your roll history, or marks you away or back |
 
 Every screen past the first has a Back button. If you have more than one character in the game, a menu at the top switches between them.
@@ -44,6 +44,7 @@ To update your character later, open **Sheet**:
 - **Download** sends you your current sheet as a file, a good starting point for edits.
 - **Replace Sheet** uploads a new version. The bot shows a preview first, and your current Inspiration, injuries, and roll history stay as they are.
 - **View Full Sheet** shows everything, including your secret items.
+- **Roll Setups** lists your saved roll setups and removes the ones you don't need.
 
 Imports and replacements post a short note in the channel, so the table knows when a sheet changes.
 
@@ -51,8 +52,8 @@ Imports and replacements post a short note in the channel, so the table knows wh
 
 `/roll`, or Roll on your character panel, opens the roll panel. It has three short pages:
 
-1. **Main page.** Pick a saved roll from your sheet, like "Negotiate a deal," or pick an Attribute and a Skill. The Skill list also holds your Paths, for rolls on a Path connection. Note says what you're attempting.
-2. **Bonuses.** The Bonuses list holds everything on your sheet with an Enhancement value, such as specialties, Edges, Gifts, gear, weapons, and contacts. Pick the ones that apply, and the bot adds them up. The Facet list spends 1 Inspiration to add that Facet's rating as Enhancement. Enh − and + add any other Enhancement.
+1. **Main page.** Pick a saved roll setup, like "Negotiate a deal," or pick an Attribute and a Skill. The Skill list also holds your Paths, for rolls on a Path connection. Note says what you're attempting.
+2. **Bonuses.** The Bonuses list holds everything on your sheet with an Enhancement value, such as specialties, Edges, Gifts, gear, weapons, and contacts. Pick the ones that apply, and the bot adds them up. The button says how many you have, like Bonuses (5), and how many are picked, like Bonuses 1 of 5, so they're hard to forget. The Facet list spends 1 Inspiration to add that Facet's rating as Enhancement. Enh − and + add any other Enhancement.
 3. **Adjust.** Momentum, extra dice, Difficulty, Complication, and 10-again, 9-again, or 8-again. Leave Difficulty alone if you don't know it. Your injury penalty shows up here only when you're hurt.
 
 The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 dice, Enhancement +1, Difficulty 2." Press Roll from any page.
@@ -60,6 +61,8 @@ The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 di
 ![The roll panel with Presence and Persuasion picked, showing 6 dice and Enhancement +1](images/roll-panel.png)
 
 **Plain dice.** For a roll that isn't built from your sheet, skip the Attribute and Skill, go to Adjust, and use Dice + to set the number of dice.
+
+**Saved roll setups.** For a roll you make often, set up the Attribute, Skill, bonuses, and note, then press **Save Roll Setup** on the main page and give it a name. Next time, pick it from Saved roll setups at the top of the panel. It saves how the roll is set up, not its result: the dice are rolled fresh every time. Saving with an existing name replaces that setup. To remove one, open `/character` → Sheet → Roll Setups.
 
 ## What a Result Shows
 
@@ -70,7 +73,7 @@ The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 di
 "Talking the bouncer down"
 Competent success
 2 successes + 1 Enhancement = 3 vs Difficulty 2
-• 1 extra success to spend
+• 1 extra success to spend, like a new fact, an opening, or a stronger effect
 Dice: [10→7] [9] [7] [5] [3] [1]
 Momentum 4/12
 ```
@@ -83,7 +86,7 @@ Above the result, an animation shows the dice tumbling and landing. Successes gl
 
 When it's done, a die that exploded keeps a faint burst behind it, each bonus die has a small starburst, and a bracket joins each die to the bonus dice it set off. The SG can turn the animation off for the game. To watch it again, click the picture to open it full size.
 
-The result comes first, as a heading, with the math under it and anything extra, like successes left to spend, as a short list. A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted roll. Each result also posts as one plain line of text, so session-recap bots that import the thread pick it up. In a practice session, both are labeled practice.
+The result comes first, as a heading, with the math under it and anything extra, like successes left to spend and what they can buy, as a short list. A rerolled 10 shows as 10→ and the new die. Nobody can edit or delete a posted roll. Each result also posts as one plain line of text, so session-recap bots that import the thread pick it up. In a practice session, both are labeled practice.
 
 ## Spending Momentum
 
@@ -99,6 +102,10 @@ The book says the table agrees before anyone spends Momentum. In play-by-post th
 If you didn't spend Momentum before rolling, the result has a Spend Momentum button that adds the extra dice the same way. For Skill Tricks and anything else that costs Momentum, press **Momentum** on your character panel. Pick a Skill Trick and the bot fills in the cost, or set an amount and give a reason, then press Start vote.
 
 Each player in the session and the SG get Approve and Reject buttons, and the player spending counts as a yes. Any Reject stops the spend. An SG's approval or veto settles the vote right away. Anyone who hasn't voted after 24 hours counts as a yes, and the bot reminds them halfway through. Away players don't get a vote.
+
+## Forgot a Bonus?
+
+Press **Add Bonus** on the result. Pick from your sheet's bonuses, or press Other Bonus to name one and give its Enhancement. Enhancement never changes the dice, so adding it afterward gives the same result as picking it before rolling. The post updates, marks the bonus as added after the roll, and fixes any Momentum the result earned or lost. The SG can add a bonus to anyone's roll the same way.
 
 ## Rerolls
 

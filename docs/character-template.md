@@ -24,7 +24,7 @@ To change a character later, open `/character` → Sheet. **Download** gives you
 - **Stamina** builds the injury track.
 - **Anything with an `enhancement` value** shows up in the roll panel's Bonuses list. That covers Edges, Gifts, gear, weapons, and Path contacts. Specialties work out their own value.
 - **Gifts and Skill Tricks** carry their Inspiration or Momentum cost, so using one takes the right amount. A Gift with no cost listed is free. A Skill Trick with no cost listed costs 1 Momentum, as the book says.
-- **Quick rolls** are saved pools that sit at the top of the roll panel. Their `skill` can also be a Path name.
+- **Saved roll setups** (`quick_rolls`) sit at the top of the roll panel. Their `skill` can also be a Path name. You can write them here, or save them from the roll panel with Save Roll Setup, which adds them to this file for you.
 - **`secret: true`** on any item hides it from other players. Only you and the SG see it.
 
 Everything else, such as concept, aspirations, and notes, shows on View Full Sheet but doesn't affect rolls.
@@ -151,7 +151,7 @@ quick_rolls:
   - name: ""
     attribute: ""
     skill: ""         # Or a Path name
-    bonuses: []       # Names of specialties, Edges, gear, weapons, or contacts
+    bonuses: []       # Names of specialties, Edges, Gifts, gear, weapons, or contacts
     note: ""
 
 notes: ""

@@ -11,6 +11,13 @@ COLOR_PENDING = discord.Color.gold()
 COLOR_HIDDEN = discord.Color.blurple()
 
 
+def _opposed_enhancement(o: dict) -> str:
+    if not o.get("enhancement"):
+        return ""
+    notes = o.get("enhancement_notes") or []
+    return f", Enhancement {o['enhancement']}" + (f" ({', '.join(notes)})" if notes else "")
+
+
 def _plural(n: int) -> str:
     return f"{n} success{'es' if n != 1 else ''}"
 
@@ -36,14 +43,17 @@ def math_line(out: Outcome, hidden_difficulty: bool = False) -> str:
     return text
 
 
-def extras(out: Outcome, hidden_difficulty: bool = False) -> list[str]:
-    """What else the result means, one item each."""
+def extras(out: Outcome, hidden_difficulty: bool = False, hint: bool = False) -> list[str]:
+    """What else the result means, one item each. hint adds what extra successes can buy."""
     if hidden_difficulty:
         return ["The Difficulty is hidden. The SG has the result."]
     items = []
     if out.succeeded:
         if out.leftover:
-            items.append(f"{out.leftover} extra {'success' if out.leftover == 1 else 'successes'} to spend")
+            text = f"{out.leftover} extra {'success' if out.leftover == 1 else 'successes'} to spend"
+            if hint:
+                text += ", like a new fact, an opening, or a stronger effect"
+            items.append(text)
         comps = ", ".join(f"+{c}" for c in out.complications)
         word = "Complication" if len(out.complications) == 1 else "Complications"
         if out.complications and not out.complications_bought:
@@ -58,7 +68,7 @@ def result_block(out: Outcome, hidden_difficulty: bool = False, more: list[str] 
     lines = [f"## {heading(out, hidden_difficulty)}"]
     if not (hidden_difficulty and not out.enhancement_applied):  # a hidden count with nothing added says it all
         lines.append(math_line(out, hidden_difficulty))
-    lines += [f"• {item}" for item in extras(out, hidden_difficulty) + list(more or [])]
+    lines += [f"• {item}" for item in extras(out, hidden_difficulty, hint=True) + list(more or [])]
     return "\n".join(lines)
 
 
@@ -137,7 +147,8 @@ def roll_message(actor: str, payload: dict, *, practice: bool, momentum_footer: 
         details.append(f"target number {spec.target}")
     if payload.get("opposed"):
         o = payload["opposed"]
-        details.append(f"opposed by {o['name']}: {o['successes']} successes from {o['pool']} dice")
+        details.append(f"opposed by {o['name']}: {o['successes']} successes from {o['pool']} dice"
+                       + _opposed_enhancement(o))
     if details:
         embed.add_field(name="Bonuses", value="\n".join(details), inline=False)
 
@@ -169,7 +180,7 @@ def sg_details(payload: dict) -> str:
     if payload.get("opposed"):
         o = payload["opposed"]
         more.append(f"Opposed by {o['name']}: {o['pool']} dice, {_plural(o['successes'])} "
-                    f"{format_chains(o['dice'], 8)}")
+                    f"{format_chains(o['dice'], 8)}" + _opposed_enhancement(o))
     if payload.get("consolation"):
         more.append("Consolation undone" if payload.get("consolation_undone")
                     else f"+{payload['consolation']} Momentum to the pool as Consolation")

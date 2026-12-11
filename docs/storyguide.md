@@ -59,7 +59,7 @@ If the thread is private, add the bot to it first by mentioning it in the thread
 
 Everything stays in the thread. Anything players shouldn't see is behind a 🔒 **SG** button that only works for you. When a player presses it, the bot tells them it's for the SG.
 
-- **On rolls.** A roll with a hidden Difficulty or an opposing NPC gets an SG button. Press it to see the full outcome and the NPC's dice, privately. A failed roll that added Consolation also gets one, with an Undo button for that Momentum.
+- **On rolls.** A roll with a hidden Difficulty or an opposing NPC gets an SG button. Press it to see the full outcome and the NPC's dice, privately. With a hidden Difficulty, players can't see how many extra successes they have, so tell them what they can spend. A failed roll that added Consolation also gets one, with an Undo button for that Momentum.
 - **On secret Gifts.** When a player uses a secret Gift, the post doesn't name it. Its SG button shows you which Gift it was.
 - **Undo buttons.** Undo buttons on posts, such as the one on a session reset or on Taken Out Momentum, only work for the SG.
 - **History.** Settings → History shows you the game's recent history privately: secret rolls, hidden results, sheet changes, status changes, Inspiration spends, rerolls, Momentum changes, and vote results. A menu filters it to one character.
@@ -82,6 +82,8 @@ Rolls → **Request a Roll** builds a request:
 ![The request panel with two characters picked, and the request it posts with a Roll button for each](images/request.png)
 
 The bot posts the request with a Roll button for each character, and only that character's player can press it. Pressing it opens their roll panel already filled in, so they can add bonuses before rolling. They can't change the Difficulty or Complication you set.
+
+If someone forgot a bonus, like an Edge that fits the scene, press **Add Bonus** on their result and pick it from their sheet, or press Other Bonus for one that isn't there. On an opposed roll you also get a button to add a bonus to the NPC's side, which can change who wins. The result, any Momentum it earned, and a hidden result's SG view all update. With a hidden Difficulty, the player who adds a bonus doesn't see the new result.
 
 - **Hidden Difficulty.** The public result shows only the successes, and the roll's SG button shows you the full outcome.
 - **Opposed rolls.** Pick an NPC from the roster along with their Attribute and Skill, or enter a one-off name and pool. The bot rolls the NPC's side when the player rolls, and the NPC's successes become the Difficulty, with a minimum of 1. The roll's SG button shows you the NPC's dice and the full comparison.

@@ -219,8 +219,8 @@ async def post_roll(
         name, pool = opposed
         npc = dice.roll_pool(pool, 10)
         successes = dice.count_successes(npc, 8)
-        spec.difficulty = max(successes, 1)
         payload["opposed"] = {"name": name, "pool": pool, "successes": successes, "dice": npc}
+        spec.difficulty = opposed_difficulty(payload["opposed"])
 
     result = dice.perform(spec)
     payload["result"] = result.to_dict()
@@ -301,6 +301,81 @@ async def pay_consolation(bot: "RollerBot", game: Game, roll_id: int) -> None:
         await refresh_roll_message(bot, roll_id)
         return
     await store.update_roll(roll_id, consolation_paid=True)
+
+
+def take_back_consolation(payload: dict) -> int:
+    """Remove a roll's Consolation from its payload. Returns how much Momentum to take back out of the pool."""
+    paid = payload.pop("consolation", 0)
+    payload.pop("consolation_log_id", None)
+    if payload.pop("consolation_undone", False):
+        return 0
+    return paid
+
+
+def opposed_difficulty(opposed: dict) -> int:
+    """An opposed roll's Difficulty: the other side's successes, plus their Enhancement when they rolled one."""
+    successes = opposed["successes"]
+    enh = opposed.get("enhancement", 0) if successes > 0 else 0
+    return max(successes + enh, 1)
+
+
+async def add_bonus(bot: "RollerBot", roll_id: int, bonuses: list[tuple[str, int]], *, by: str,
+                    opponent: bool = False) -> dict:
+    """Add Enhancement to a roll after it was rolled. Enhancement never changes the dice, so this
+    gives the same result as picking the bonus first. opponent adds it to the other side of an
+    opposed roll instead. Returns the updated payload."""
+    import json
+
+    store = bot.store
+    row = await store.get_roll(roll_id)
+    if row is None:
+        raise UserError("That roll is gone.")
+    payload = json.loads(row["payload"])
+    result = dice.RollResult.from_dict(payload["result"])
+    status = payload.get("momentum_status")
+    before = result.outcome(status == "passed")
+    spec = result.spec
+    labels = [f"{name} +{value}" for name, value in bonuses]
+    if opponent:
+        opp = payload.get("opposed")
+        if not opp:
+            raise UserError("This roll isn't opposed.")
+        for (_, value), label in zip(bonuses, labels):
+            opp["enhancement"] = opp.get("enhancement", 0) + value
+            opp.setdefault("enhancement_notes", []).append(label)
+        spec.difficulty = opposed_difficulty(opp)
+    else:
+        for (_, value), label in zip(bonuses, labels):
+            spec.enhancement += value
+            spec.enhancement_notes.append(f"{label} added after the roll")
+    payload["result"] = result.to_dict()
+    after = result.outcome(status == "passed")
+
+    session = await store.get_session(row["session_id"]) if row["session_id"] else None
+    game = await store.get_game(row["game_channel_id"])
+    repay = False
+    if status != "pending":  # a pending vote settles Consolation when it closes
+        if before.failed and after.succeeded:
+            paid = take_back_consolation(payload)
+            if paid and session and session.active:
+                await add_momentum(bot, game, session, -paid,
+                                   f"{row['actor']}'s Consolation removed: a bonus made the roll a success", None)
+        elif before.succeeded and after.failed:
+            repay = True
+    await store.update_roll(roll_id, payload=payload, **({"consolation_paid": False} if repay else {}))
+    await refresh_roll_message(bot, roll_id)
+    if repay:
+        await pay_consolation(bot, game, roll_id)
+        payload = json.loads((await store.get_roll(roll_id))["payload"])
+    side = f"the opposition on {row['actor']}'s roll" if opponent else f"{row['actor']}'s roll"
+    await record(bot, game, f"{by} added {', '.join(labels)} to {side} after it was rolled.",
+                 channel_id=row["channel_id"], character_id=row["character_id"])
+    if spec.difficulty_hidden or payload.get("opposed"):
+        await record(bot, game, render.sg_outcome_line(row["actor"], payload),
+                     channel_id=row["channel_id"], character_id=row["character_id"])
+    if session:
+        await update_pin(bot, session)
+    return payload
 
 
 async def refresh_roll_message(bot: "RollerBot", roll_id: int, redraw: str | None = None) -> None:

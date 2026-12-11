@@ -216,9 +216,9 @@ async def test_consolation_gets_sg_button_and_can_be_undone(world, monkeypatch):
 def test_take_back_skips_undone_consolation():
     from storypath_roller import ui
 
-    assert ui._take_back_consolation({"consolation": 2, "consolation_log_id": 5}) == 2
+    assert ui.take_back_consolation({"consolation": 2, "consolation_log_id": 5}) == 2
     payload = {"consolation": 2, "consolation_log_id": 5, "consolation_undone": True}
-    assert ui._take_back_consolation(payload) == 0
+    assert ui.take_back_consolation(payload) == 0
     assert payload == {}
 
 
@@ -335,3 +335,114 @@ async def test_secret_gift_hides_its_name(world):
     post = world.bot.channels[THREAD].sent[-1]
     assert "a secret Gift" in post.content and "Read the Room" not in post.content
     assert post.kwargs["view"].children[0].custom_id.startswith("sp:sgnote:")
+
+
+async def last_roll(world):
+    row = await world.store._one("SELECT * FROM rolls ORDER BY id DESC LIMIT 1")
+    return row, json.loads(row["payload"])
+
+
+async def test_bonus_after_roll_turns_failure_into_success(world):
+    ctx = await world.ctx_for(1)
+    world.set_faces([9, 3])  # 1 success against Difficulty 2: a failure with Consolation
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana", spec=dice.RollSpec(label="x", pool=2, difficulty=2))
+    assert await pool(world) == 3
+    row, _ = await last_roll(world)
+    payload = await core.add_bonus(world.bot, row["id"], [("Keen Sense (Sight)", 2)], by="Storm")
+    out = dice.RollResult.from_dict(payload["result"]).outcome(False)
+    assert out.succeeded and out.total == 3 and out.leftover == 1
+    assert await pool(world) == 2  # the Consolation came back out
+    assert "consolation" not in payload
+    msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
+    embed = msg.kwargs["embed"]
+    bonuses = next(f.value for f in embed.fields if f.name == "Bonuses")
+    assert "Keen Sense (Sight) +2 added after the roll" in bonuses
+    assert "1 extra success to spend, like a new fact" in embed.description
+    events = [r["text"] for r in await world.store.events(GAME)]
+    assert "Storm added Keen Sense (Sight) +2 to Ana's roll after it was rolled." in events
+
+
+async def test_bonus_after_roll_needs_a_success_to_count(world):
+    ctx = await world.ctx_for(1)
+    world.set_faces([3, 5])  # no successes, so Enhancement doesn't apply
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana", spec=dice.RollSpec(label="x", pool=2))
+    row, _ = await last_roll(world)
+    payload = await core.add_bonus(world.bot, row["id"], [("Gear", 1)], by="Ana")
+    assert dice.RollResult.from_dict(payload["result"]).outcome(False).failed
+    assert payload["consolation"] == 1 and await pool(world) == 3  # Consolation stays
+
+
+async def test_bonus_to_the_opposition_can_flip_the_result(world):
+    ctx = await world.ctx_for(1)
+    world.set_faces([8, 4, 9, 9])  # the Bouncer rolls 1 success, Ana rolls 2
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana", spec=dice.RollSpec(label="x", pool=2),
+                         opposed=("Bouncer", 2))
+    row, payload = await last_roll(world)
+    assert dice.RollResult.from_dict(payload["result"]).outcome(False).succeeded
+    before = await pool(world)
+    payload = await core.add_bonus(world.bot, row["id"], [("Home turf", 2)], by="Storm", opponent=True)
+    assert payload["opposed"]["enhancement"] == 2
+    assert dice.RollResult.from_dict(payload["result"]).spec.difficulty == 3
+    assert dice.RollResult.from_dict(payload["result"]).outcome(False).failed
+    assert await pool(world) == before + 1  # a failure now, so Consolation is paid
+    msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
+    bonuses = next(f.value for f in msg.kwargs["embed"].fields if f.name == "Bonuses")
+    assert "Enhancement 2 (Home turf +2)" in bonuses
+
+
+async def test_bonus_on_hidden_roll_stays_hidden(world):
+    from storypath_roller import ui
+
+    ctx = await world.ctx_for(1)
+    world.set_faces([9, 3])
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana",
+                         spec=dice.RollSpec(label="x", pool=2, difficulty=2, difficulty_hidden=True))
+    row, _ = await last_roll(world)
+    await core.add_bonus(world.bot, row["id"], [("Keen Sense (Sight)", 1)], by="Ana")
+    msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
+    assert "The SG has the result" in msg.content and "Basic success" not in msg.content
+    row, _ = await last_roll(world)
+    text, _ = ui.sg_roll_details(row)
+    assert "Basic success" in text and "Difficulty 2" in text
+
+
+async def test_bonus_during_momentum_vote_updates_both_lines(world):
+    ctx = await world.ctx_for(1)
+    world.set_faces([9, 3])  # 1 success, Difficulty 2; the Momentum die is a 3
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana",
+                         spec=dice.RollSpec(label="x", pool=1, difficulty=2, momentum=1))
+    row, _ = await last_roll(world)
+    payload = await core.add_bonus(world.bot, row["id"], [("Gear", 1)], by="Ana")
+    result = dice.RollResult.from_dict(payload["result"])
+    assert result.outcome(False).succeeded and result.outcome(True).succeeded
+    msg = [m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed")][-1]
+    assert "pending a vote" in msg.content
+
+
+async def test_add_bonus_view_hides_result_from_players_on_hidden_rolls(world):
+    from storypath_roller import ui
+
+    ctx = await world.ctx_for(1)
+    world.set_faces([9, 3])
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana",
+                         spec=dice.RollSpec(label="x", pool=2, difficulty=2, difficulty_hidden=True))
+    row, _ = await last_roll(world)
+    edits = []
+
+    async def edit_message(**kwargs):
+        edits.append(kwargs)
+
+    def interaction(user_id):
+        return SimpleNamespace(client=world.bot, user=SimpleNamespace(id=user_id, display_name="P"),
+                               response=SimpleNamespace(edit_message=edit_message))
+
+    sheet_bonuses = world.chars[0].sheet.bonuses
+    player = ui.AddBonusView(row["id"], 1, False, sheet_bonuses, None, True)
+    assert player.add.disabled  # nothing picked yet
+    await player.apply(interaction(1), [(sheet_bonuses[0].name, sheet_bonuses[0].value)], opponent=False)
+    assert edits[-1]["content"].endswith("The SG has the new result.")
+    sg = ui.AddBonusView(row["id"], 9, True, [], None, True)
+    await sg.apply(interaction(9), [("Good light", 1)], opponent=False)
+    assert "Now: Ana:" in edits[-1]["content"]
+    with pytest.raises(core.UserError):
+        await sg.apply(interaction(9), [], opponent=False)

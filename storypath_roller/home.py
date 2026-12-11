@@ -15,7 +15,8 @@ import discord
 
 from . import animation, momentum as M
 from .core import (
-    Ctx, UserError, add_momentum, context, describe_resources, injury_penalty, record, settle_vote, update_pin,
+    Ctx, UserError, add_momentum, context, describe_resources, injury_penalty, record, settle_vote, trait_label,
+    update_pin,
 )
 from .db import STATUSES, Character, Resources
 from .dice import RollResult
@@ -25,7 +26,7 @@ from .panels import (
 )
 from .permissions import campaign_channel, is_sg
 from .render import outcome_line
-from .sheet import INJURY_PENALTY, SheetError, display, norm, parse, public_view
+from .sheet import INJURY_PENALTY, SheetError, display, norm, parse, public_view, remove_setups
 from .ui import PanelHost, PanelState, SGNoteButton, guarded, open_panel
 
 WIKI_URL = "https://github.com/avsamano/storypath-roller/wiki/Character-Template"
@@ -280,6 +281,7 @@ class CharacterPanel(Panel):
         self.screen = "home"
         self.note: str | None = None
         self.preview = None  # (sheet, text) waiting for confirmation
+        self.setup_pick: str | None = None  # a saved roll setup picked for removal
         self.history: list[str] = []
         self.rebuild()
 
@@ -355,6 +357,15 @@ class CharacterPanel(Panel):
             lines += ["", describe_resources(char, res).split("\n", 1)[1]]
         elif self.screen == "history":
             lines += ["", "**Recent rolls**"] + (self.history or ["No rolls yet."])
+        elif self.screen == "setups":
+            lines += ["", "**Saved roll setups**"]
+            for q in sheet.quick_rolls:
+                parts = [f"{display(q.attribute)} + {trait_label(q.skill, sheet)}"] + [f"+{b}" for b in q.bonuses]
+                lines.append(f"• **{q.name}**: {', '.join(parts)}" + (f". *{q.note}*" if q.note else ""))
+            if not sheet.quick_rolls:
+                lines.append("None yet.")
+            lines += ["", "To add one, open **Roll**, pick the Attribute, Skill, bonuses, and note, "
+                          "then press **Save Roll Setup**. The dice are rolled fresh every time."]
         e = discord.Embed(title=sheet.name, description="\n".join(lines), color=discord.Color.dark_teal())
         if sheet.image:
             e.set_thumbnail(url=sheet.image)
@@ -428,7 +439,23 @@ class CharacterPanel(Panel):
         self.add_item(Button("Download", self._download, 0))
         self.add_item(Button("Get Template", self._template, 0))
         self.add_item(Button("Replace Sheet", self._replace, 1))
+        self.add_item(Button("Roll Setups", self._setups, 1))
         self._back_home(1)
+
+    def _screen_setups(self) -> None:
+        setups = self.char.sheet.quick_rolls
+        row = 0
+        if setups:
+            names = [(q.name, q.name) for q in setups]
+
+            async def pick(interaction, value):
+                self.setup_pick = value
+                await self.reload(interaction)
+            self.add_item(_select("Pick a setup to remove", names, self.setup_pick, row, pick))
+            row += 1
+            self.add_item(Button("Remove Setup", self._remove_setup, row, style=discord.ButtonStyle.danger,
+                                 disabled=self.setup_pick is None))
+        self.add_item(Button("◂ Back", lambda i: self.go(i, "sheet"), row, style=discord.ButtonStyle.primary))
 
     def _screen_view(self) -> None:
         self.add_item(Button("◂ Back", lambda i: self.go(i, "sheet"), 0, style=discord.ButtonStyle.primary))
@@ -535,6 +562,22 @@ class CharacterPanel(Panel):
             self.preview = await read_upload(attachment)
             await self.go(inter, "preview")
         await interaction.response.send_modal(UploadModal(f"Replace {self.char.name}'s sheet"[:45], got))
+
+    async def _setups(self, interaction):
+        self.setup_pick = None
+        await self.go(interaction, "setups")
+
+    async def _remove_setup(self, interaction):
+        name = self.setup_pick
+        ctx = await context(interaction)
+        char = await ctx.store.get_character(self.char.id)
+        try:
+            text, _ = remove_setups(char.sheet_yaml, [name])
+        except SheetError as exc:
+            raise UserError(" ".join(exc.problems)) from None
+        await ctx.store.update_sheet_yaml(char.id, text)
+        self.setup_pick = None
+        await self.go(interaction, "setups", f"Removed roll setup: {name}.")
 
     async def _confirm_replace(self, interaction):
         sheet, text = self.preview

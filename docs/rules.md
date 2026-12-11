@@ -38,6 +38,8 @@ The book leaves room on a few points, so the bot handles them this way:
 - **Votes don't hold up the dice.** Momentum dice roll right away and show as pending until the vote passes or fails. An SG's vote settles it at once, and silence counts as yes after 24 hours.
 - **Consolation waits for the final result.** If you add Momentum to a failed roll, the Momentum its failure earned comes back out while the vote runs. A reroll works the same way, so a reroll that succeeds doesn't keep it.
 - **Opposed rolls from a request.** The NPC's successes set the Difficulty, with a minimum of 1, and a tie goes to the player.
+- **Bonuses can be added after the roll.** Enhancement adds to the successes and never changes the dice, so a forgotten bonus added afterward gives the same result as picking it first. The post marks it as added after the roll. If that turns a failure into a success, the failure's Consolation comes back out.
+- **Opposed NPCs can have Enhancement too.** The SG can add it to the NPC's side after the roll. It counts only when the NPC rolled at least one success, the same as for players.
 - **Rolls outside a session** use sheets but don't change Momentum or characters.
 
 The bot currently covers Talents. Other tiers' powers and resources are on the [Roadmap](roadmap.md).
