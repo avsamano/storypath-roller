@@ -264,8 +264,8 @@ async def pictures():
     shots = []
 
     # A roll as it lands, animated
-    first = roll("Presence + Persuasion", 6, [[10, 7], [9], [7], [5], [3], [1]], enhancement=1,
-                 enhancement_notes=["Bargaining +1"], difficulty=2, note="Talking the bouncer down")
+    first = roll("Manipulation + Persuasion", 6, [[10, 7], [9], [7], [5], [3], [1]], enhancement=2,
+                 enhancement_notes=["Skilled Liar +2"], difficulty=3, note="Bluffing past the bouncer")
     gif, _ = A.render([[10, 7], [9], [7], [5], [3], [1]], seed=4)
     plain, embed = card("Mara", first)
     size = Image.open(io.BytesIO(gif)).size
@@ -281,7 +281,7 @@ async def pictures():
 
     # Roll panel
     rp = RollPanel(ctx(), MARA, Resources(1, 3, [], False),
-                   PanelState(char_id=1, attribute="presence", skill="persuasion", bonuses=["Bargaining"], note="Talking the bouncer down"))
+                   PanelState(char_id=1, attribute="manipulation", skill="persuasion", bonuses=["Skilled Liar"], note="Bluffing past the bouncer"))
     shots.append(("roll-panel.png", message(embeds=[rp.embed()], view=rp, ephemeral=True), None))
 
     # A roll result on its own

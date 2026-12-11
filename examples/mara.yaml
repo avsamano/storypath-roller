@@ -129,11 +129,11 @@ quick_rolls:
   - name: Talk a price down
     attribute: manipulation
     skill: persuasion
-    bonuses: [Bargaining]
+    bonuses: []
   - name: Pick a lock
     attribute: dexterity
     skill: larceny
-    bonuses: [Locks, Lockpick set]
+    bonuses: [Lockpick set]
   - name: Shoot
     attribute: dexterity
     skill: aim

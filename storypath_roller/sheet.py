@@ -46,10 +46,15 @@ class Bonus:
     kind: str  # specialty, edge, gear, weapon, contact
     applies_to: str = ""
     secret: bool = False
+    skill: str = ""  # a Specialty's own Skill, where it doesn't apply
 
     @property
     def label(self) -> str:
         return f"{self.name} +{self.value}"
+
+    def fits(self, skill: str | None) -> bool:
+        """A Specialty adds Enhancement to other Skills, never its own (p. 45)."""
+        return not (self.kind == "specialty" and skill and self.skill == skill)
 
 
 @dataclass
@@ -150,6 +155,10 @@ class Sheet:
             if norm(g.name) == norm(name):
                 return g
         return None
+
+    def bonuses_for(self, skill: str | None) -> list[Bonus]:
+        """The bonuses that can apply to a roll of this Skill."""
+        return [b for b in self.bonuses if b.fits(skill)]
 
     def skill_trick(self, name: str) -> Cost | None:
         for t in self.skill_tricks:
@@ -257,7 +266,8 @@ def from_dict(data: dict) -> Sheet:
         if skills[skill] < 3:
             warnings.append(f"Specialty {sname} needs 3 dots in {display(skill)}. It counts as +1 for now.")
         specialties.append((skill, sname))
-        bonuses.append(Bonus(sname, specialty_value(skills[skill]), "specialty", f"{display(skill)} specialty", bool(item.get("secret"))))
+        bonuses.append(Bonus(sname, specialty_value(skills[skill]), "specialty",
+                             f"{display(skill)} specialty, for other Skills", bool(item.get("secret")), skill))
 
     paths: list[Path] = []
     for i, item in _items(data, "paths", problems):
@@ -329,6 +339,7 @@ def from_dict(data: dict) -> Sheet:
     inspiration = _int(data.get("inspiration"), "inspiration", problems, 0, 10, default=0)
     defense = _int(data.get("defense"), "defense", problems, 1, 10, default=1)
 
+    own_skill = {norm(b.name): b.skill for b in bonuses if b.kind == "specialty"}
     quick_rolls = []
     for i, item in _items(data, "quick_rolls", problems):
         qname = str(item["name"]).strip()
@@ -345,6 +356,10 @@ def from_dict(data: dict) -> Sheet:
         for bname in _list(item.get("bonuses")):
             if norm(bname) not in seen:
                 problems.append(f"Saved roll setup {qname} uses bonus {bname!r}, which isn't on the sheet.")
+            elif norm(bname) in own_skill and own_skill[norm(bname)] == skill:
+                warnings.append(f"Saved roll setup {qname} uses the Specialty {bname} on its own Skill. Specialties "
+                                "add Enhancement to other Skills, so it's left out of that roll.")
+                continue
             names.append(str(bname))
         quick_rolls.append(QuickRoll(qname, attr, skill, names, str(item.get("note") or "")))
 

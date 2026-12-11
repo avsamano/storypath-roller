@@ -22,10 +22,10 @@ It currently covers Talents.
 ## Example
 
 ```
-🎲 Mara · Presence + Persuasion · 6 dice
-"Talking the bouncer down"
+🎲 Mara · Manipulation + Persuasion · 6 dice
+"Bluffing past the bouncer"
 Competent success
-2 successes + 1 Enhancement = 3 vs Difficulty 2
+2 successes + 2 Enhancement = 4 vs Difficulty 3
 • 1 extra success to spend, like on a Stunt to complicate, enhance, or defend
 Dice: [10→7] [9] [7] [5] [3] [1]
 Momentum 4/12

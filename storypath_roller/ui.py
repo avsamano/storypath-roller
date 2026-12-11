@@ -136,11 +136,15 @@ class RollPanel(HostedView):
 
     def bonus_label(self) -> str:
         """The Bonuses button says how many the sheet has, so they're hard to forget."""
-        total = len(self.sheet.bonuses)
+        total = len(self.bonuses())
         if not total:
             return "Bonuses ▸"
-        picked = sum(1 for name in self.state.bonuses if self.sheet.bonus(name))
+        picked = sum(1 for b in self.bonuses() if b.name in self.state.bonuses)
         return f"Bonuses {picked} of {total} ▸" if picked else f"Bonuses ({total}) ▸"
+
+    def bonuses(self):
+        """The sheet's bonuses that can apply to the Skill picked now."""
+        return self.sheet.bonuses_for(self.state.skill)
 
     def max_momentum(self) -> int:
         return M.max_spend(self.ctx.session.momentum) if self.ctx.session else 0
@@ -162,7 +166,7 @@ class RollPanel(HostedView):
             notes.append(f"+{s.enh}" if s.enh > 0 else str(s.enh))
         for name in s.bonuses:
             b = sheet.bonus(name)
-            if b:
+            if b and b.fits(s.skill):
                 enh += b.value
                 notes.append(b.label)
         comps, comp_notes = [], []
@@ -177,7 +181,7 @@ class RollPanel(HostedView):
             label=label, pool=max(pool, 0), target=sheet.target, again=s.again, enhancement=enh,
             enhancement_notes=notes, difficulty=s.difficulty if s.difficulty is not None else 1,
             difficulty_hidden=s.hidden, complications=comps, complication_notes=comp_notes,
-            momentum=s.momentum, note=s.note,
+            momentum=s.momentum, note=s.note, skill=s.skill or "",
         )
 
     def embed(self) -> discord.Embed:
@@ -240,13 +244,13 @@ class RollPanel(HostedView):
                 self.add_item(CancelButton(self, r + 1))
         elif s.page == "bonuses":
             row = 0
-            if sheet.bonuses:
+            if self.bonuses():
                 self.add_item(BonusSelect(self, row))
                 row += 1
             self.add_item(FacetSelect(self, row))
             self.add_item(Step(self, "enh", -1, "Enh −", row + 1))
             self.add_item(Step(self, "enh", +1, "Enh +", row + 1))
-            if len(sheet.bonuses) > 25:
+            if len(self.bonuses()) > 25:
                 self.add_item(BonusPageButton(self, row + 1))
             self.add_item(RollButton(self, row + 2))
             self.add_item(NoteButton(self, row + 2))
@@ -290,7 +294,7 @@ class QuickSelect(discord.ui.Select):
         s = self.panel.state
         q = self.panel.sheet.quick_rolls[int(self.values[0])]
         s.quick, s.attribute, s.skill = self.values[0], q.attribute, q.skill
-        s.bonuses = [b.name for b in (self.panel.sheet.bonus(n) for n in q.bonuses) if b]
+        s.bonuses = [b.name for b in (self.panel.sheet.bonus(n) for n in q.bonuses) if b and b.fits(q.skill)]
         if q.note and not s.note:
             s.note = q.note
         await self.panel.refresh(interaction)
@@ -335,7 +339,7 @@ class SkillSelect(discord.ui.Select):
 class BonusSelect(discord.ui.Select):
     def __init__(self, panel: RollPanel, row: int):
         start = panel.state.bonus_page * 25
-        page = panel.sheet.bonuses[start:start + 25]
+        page = panel.bonuses()[start:start + 25]
         options = [
             discord.SelectOption(label=b.label[:100], value=b.name, default=b.name in panel.state.bonuses,
                                  description=(b.applies_to or b.kind)[:100])
@@ -414,7 +418,7 @@ class InjuryToggle(discord.ui.Button):
 
 class BonusPageButton(discord.ui.Button):
     def __init__(self, panel: RollPanel, row: int):
-        pages = (len(panel.sheet.bonuses) + 24) // 25
+        pages = (len(panel.bonuses()) + 24) // 25
         super().__init__(label=f"Bonuses {panel.state.bonus_page + 1}/{pages}", row=row)
         self.panel, self.pages = panel, pages
 
@@ -453,7 +457,7 @@ class SaveSetupModal(discord.ui.Modal, title="Save Roll Setup"):
         s, sheet = panel.state, panel.sheet
         pool = f"{trait_label(s.attribute, sheet)} + {trait_label(s.skill, sheet)}"
         parts = [f"**{pool}**"]
-        bonuses = [b.label for b in (sheet.bonus(n) for n in s.bonuses) if b]
+        bonuses = [b.label for b in (sheet.bonus(n) for n in s.bonuses) if b and b.fits(s.skill)]
         if bonuses:
             parts.append(", ".join(bonuses))
         if s.note:
@@ -476,7 +480,7 @@ class SaveSetupModal(discord.ui.Modal, title="Save Roll Setup"):
         panel, s = self.panel, self.panel.state
         store = panel.ctx.store
         char = await store.get_character(panel.char.id)
-        bonuses = [b.name for b in (char.sheet.bonus(n) for n in s.bonuses) if b]
+        bonuses = [b.name for b in (char.sheet.bonus(n) for n in s.bonuses) if b and b.fits(s.skill)]
         try:
             text, sheet, replaced = save_setup(char.sheet_yaml, char.sheet, str(self.setup_name.value),
                                                s.attribute, s.skill, bonuses, s.note)
@@ -846,7 +850,7 @@ class AddBonusButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:bo
         spec = dice.RollResult.from_dict(payload["result"]).spec
         options = []
         if char:
-            options = [b for b in char.sheet.bonuses
+            options = [b for b in char.sheet.bonuses_for(spec.skill)
                        if not any(note.startswith(b.label) for note in spec.enhancement_notes)
                        and (is_owner or not b.secret)]
         opposed = payload.get("opposed")

@@ -128,6 +128,7 @@ class RollSpec:
     complication_notes: list[str] = field(default_factory=list)
     momentum: int = 0
     note: str = ""
+    skill: str = ""  # the Skill or Path key rolled, so bonuses added later can be checked
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()

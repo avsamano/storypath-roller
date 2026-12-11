@@ -16,7 +16,7 @@ The bot uses the Trinity Continuum Core Rulebook as written. Page numbers are th
 | Failure and botch | Adds 1 Momentum on a failure. A botch is zero successes with at least one 1, and adds 2 Momentum | 73 |
 | Momentum pool | Starts each game at the number of active players, caps at three times that, and lets one spend use at most half the pool, rounded down | 73 |
 | Momentum dice | Adds 1 die per Momentum spent, before or after the roll, in a single spend per roll | 73 |
-| Specialties | Worth 1 Enhancement with 3 dots in the Skill, plus 1 for each dot above 3 | 45 |
+| Specialties | Worth 1 Enhancement with 3 dots in the Skill, plus 1 for each dot above 3. A Specialty helps rolls of other Skills, never its own, so the Bonuses list leaves it out of rolls of its own Skill | 45 |
 | Skill Tricks | Cost 1 Momentum unless the sheet says otherwise | 45 |
 | Path contacts | Add the contact's dots as Enhancement when its tag fits. A contact starts at 1 dot, and the bot warns when one is worth more than its Path's rating | 40 |
 | Injury Conditions | Bruised +1, Injured +2, Maimed +4 as a Complication. Only the worst one applies to a roll | 106 |

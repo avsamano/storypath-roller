@@ -142,10 +142,22 @@ def test_bad_values_are_reported():
 
 
 def test_unknown_quick_roll_bonus():
-    bad = EXAMPLE.replace("bonuses: [Bargaining]", "bonuses: [Nope]")
+    bad = EXAMPLE.replace("bonuses: [Compact pistol]", "bonuses: [Nope]")
+    assert bad != EXAMPLE
     with pytest.raises(S.SheetError) as err:
         S.parse(bad)
     assert "Nope" in err.value.problems[0]
+
+
+def test_setup_with_specialty_on_its_own_skill_drops_it():
+    # Specialties add Enhancement to other Skills (p. 45).
+    own = EXAMPLE.replace("    bonuses: [Lockpick set]", "    bonuses: [Locks, Lockpick set]")
+    assert own != EXAMPLE
+    sheet = S.parse(own)
+    pick = next(q for q in sheet.quick_rolls if q.name == "Pick a lock")
+    assert pick.bonuses == ["Lockpick set"]
+    assert any("Locks" in w and "own Skill" in w for w in sheet.warnings)
+    assert [b.name for b in sheet.bonuses_for("larceny") if b.kind == "specialty"] == ["Bargaining"]
 
 
 def test_invalid_yaml():

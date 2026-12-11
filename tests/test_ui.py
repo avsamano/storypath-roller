@@ -102,10 +102,22 @@ async def test_other_panels_fit():
 
 
 async def test_panel_builds_spec_from_quick_roll():
-    panel = make_panel(attribute="manipulation", skill="persuasion", bonuses=["Bargaining"], difficulty=2)
+    panel = make_panel(attribute="manipulation", skill="persuasion", bonuses=["Skilled Liar"], difficulty=2)
     spec = panel.spec()
     assert spec.label == "Manipulation + Persuasion"
-    assert spec.pool == 6 and spec.enhancement == 1 and spec.difficulty == 2
+    assert spec.pool == 6 and spec.enhancement == 2 and spec.difficulty == 2
+    assert spec.skill == "persuasion"
+
+
+async def test_specialty_helps_other_skills_not_its_own():
+    # Bargaining is a Persuasion Specialty. It adds Enhancement to other Skills only (p. 45).
+    own = make_panel(attribute="manipulation", skill="persuasion", bonuses=["Bargaining"])
+    assert own.spec().enhancement == 0
+    assert "Bargaining" not in [b.name for b in own.bonuses()]
+    other = make_panel(attribute="manipulation", skill="culture", bonuses=["Bargaining"])
+    assert other.spec().enhancement == 1
+    assert "Bargaining" in [b.name for b in other.bonuses()]
+    assert len(other.bonuses()) == len(own.bonuses()) + 1
 
 
 async def test_panel_injury_and_path_roll():

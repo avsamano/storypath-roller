@@ -53,12 +53,12 @@ Imports and replacements post a short note in the channel, so the table knows wh
 `/roll`, or Roll on your character panel, opens the roll panel. It has three short pages:
 
 1. **Main page.** Pick a saved roll setup, like "Negotiate a deal," or pick an Attribute and a Skill. The Skill list also holds your Paths, for rolls on a Path connection. Note says what you're attempting.
-2. **Bonuses.** The Bonuses list holds everything on your sheet with an Enhancement value, such as specialties, Edges, Gifts, gear, weapons, and contacts. Pick the ones that apply, and the bot adds them up. The button says how many you have, like Bonuses (5), and how many are picked, like Bonuses 1 of 5, so they're hard to forget. The Facet list spends 1 Inspiration to add that Facet's rating as Enhancement. Enh − and + add any other Enhancement.
+2. **Bonuses.** The Bonuses list holds everything on your sheet with an Enhancement value, such as specialties, Edges, Gifts, gear, weapons, and contacts. Pick the ones that apply, and the bot adds them up. A Specialty only shows up on rolls of other Skills, since the rulebook has it help those and not its own Skill. The button says how many you have, like Bonuses (5), and how many are picked, like Bonuses 1 of 5, so they're hard to forget. The Facet list spends 1 Inspiration to add that Facet's rating as Enhancement. Enh − and + add any other Enhancement.
 3. **Adjust.** Momentum, extra dice, Difficulty, Complication, and 10-again, 9-again, or 8-again. Leave Difficulty alone if you don't know it. Your injury penalty shows up here only when you're hurt.
 
 The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 dice, Enhancement +1, Difficulty 2." Press Roll from any page.
 
-![The roll panel with Presence and Persuasion picked, showing 6 dice and Enhancement +1](images/roll-panel.png)
+![The roll panel with Manipulation and Persuasion picked, showing 6 dice and Enhancement +2 from Skilled Liar](images/roll-panel.png)
 
 **Plain dice.** For a roll that isn't built from your sheet, skip the Attribute and Skill, go to Adjust, and use Dice + to set the number of dice.
 
@@ -69,10 +69,10 @@ The panel shows your pool as you click, such as "Manipulation + Persuasion: 7 di
 ![A roll result card: Competent success as the heading, the math under it, and 1 extra success to spend](images/roll-result.png)
 
 ```
-🎲 Mara · Presence + Persuasion · 6 dice
-"Talking the bouncer down"
+🎲 Mara · Manipulation + Persuasion · 6 dice
+"Bluffing past the bouncer"
 Competent success
-2 successes + 1 Enhancement = 3 vs Difficulty 2
+2 successes + 2 Enhancement = 4 vs Difficulty 3
 • 1 extra success to spend, like on a Stunt to complicate, enhance, or defend
 Dice: [10→7] [9] [7] [5] [3] [1]
 Momentum 4/12
