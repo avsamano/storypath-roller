@@ -434,7 +434,7 @@ async def settle_vote(bot: "RollerBot", vote_id: int, status: str, note: str = "
         payload = json.loads(row["payload"])
         payload["momentum_status"] = status
         await store.update_roll(vote.roll_id, payload=payload)
-        # A passed vote keeps the same picture. A rejected one grays out the Momentum dice.
+        # A passed vote keeps the same picture. A rejected one crosshatches and dims the Momentum dice.
         await refresh_roll_message(bot, vote.roll_id, redraw="none" if status == "rejected" else None)
         await pay_consolation(bot, game, vote.roll_id)
         if payload.get("result", {}).get("spec", {}).get("difficulty_hidden"):

@@ -78,7 +78,7 @@ Dice: [10→7] [9] [7] [5] [3] [1]
 Momentum 4/12
 ```
 
-Above the result, an animation shows the dice tumbling and landing. Successes glow, 1s turn red, and Momentum dice are amber. Exploding dice go in waves once every die has landed: the dice that exploded burst together, the others move aside to make room, and the bonus dice drop in. Any bonus dice that explode go in the next wave.
+Above the result, an animation shows the dice tumbling and landing. Successes glow, 1s turn red, and Momentum dice are amber. A Momentum die that isn't a success turns gray but keeps an amber outline. Exploding dice go in waves once every die has landed: the dice that exploded burst together, the others move aside to make room, and the bonus dice drop in. Any bonus dice that explode go in the next wave.
 
 | A plain roll | Exploding dice | Momentum dice |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ The book says the table agrees before anyone spends Momentum. In play-by-post th
 1. Set Momentum on the roll panel's Adjust page and press Roll. You can spend up to half the pool.
 2. All the dice roll at once. The Momentum dice show separately, marked pending, and the result shows the outcome with and without them.
 3. The Momentum you spent is set aside so nobody else can spend it while the vote runs.
-4. If the vote passes, the Momentum dice count. If it's rejected, they drop out and the Momentum goes back in the pool.
+4. If the vote passes, the Momentum dice count. If it's rejected, they stop counting and the Momentum goes back in the pool. The picture still shows what they rolled, but crosshatched and dimmed.
 
 ![A roll waiting on a Momentum vote, showing the result with and without Momentum, and a separate vote post listing who has approved](images/momentum-vote.png)
 

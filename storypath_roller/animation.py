@@ -12,7 +12,7 @@ import random
 from dataclasses import dataclass
 from importlib import resources as pkg
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 SS = 2  # draw at double size, then shrink, for smooth edges
 DIE = 76  # die height in pixels
@@ -42,6 +42,9 @@ DIM_DARK = (36, 46, 68)
 RED = (226, 72, 72)
 WHITE = (240, 246, 250)
 MUTED = (150, 164, 186)
+HATCH_GRAY = (92, 110, 142)  # crosshatching on a rejected Momentum die that failed
+NUMBER_GOLD = (240, 205, 135)  # the number on a rejected Momentum success
+REJECTED = 0.25  # how much of its color a rejected Momentum die keeps
 BURST = (255, 170, 40)
 BURST_CORE = (255, 226, 120)
 
@@ -173,34 +176,58 @@ def _burst(d, cx, cy, r, points=10, inner=0.5, angle=0.0, fade=1.0):
     d.polygon([(cx + (x - cx) * 0.55, cy + (y - cy) * 0.55) for x, y in pts], fill=_mix(BG, BURST_CORE, fade))
 
 
-def _draw_die(d, cx, cy, r, value, *, momentum, state, angle=0.0, glow=0.0):
-    if state == "rolling" or state == "success":
+def _hatch(img, shape, color, step, width):
+    """Crosshatch the inside of a shape."""
+    x0, y0 = int(min(x for x, _ in shape)) - 2, int(min(y for _, y in shape)) - 2
+    w, h = int(max(x for x, _ in shape)) + 3 - x0, int(max(y for _, y in shape)) + 3 - y0
+    inside = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(inside).polygon([(x - x0, y - y0) for x, y in shape], fill=255)
+    lines = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(lines)
+    for x in range(-h, w + h, step):
+        d.line([(x, h), (x + h, 0)], fill=255, width=width)
+        d.line([(x, 0), (x + h, h)], fill=255, width=width)
+    img.paste(color, (x0, y0), ImageChops.multiply(lines, inside))
+
+
+def _draw_die(img, cx, cy, r, value, *, momentum, state, angle=0.0, glow=0.0, rejected=False):
+    """state is "rolling", "success", "one", or "fail". Momentum dice always have an amber edge. A rejected
+    one keeps the colors of its result, but it's crosshatched instead of filled in, and dimmed."""
+    d = ImageDraw.Draw(img)
+    lit = state in ("rolling", "success")
+    if lit:
         body, face, text = (AMBER_DARK, AMBER_FACE, WHITE) if momentum else (TEAL_DARK, TEAL, WHITE)
-    elif state == "one":
-        body, face, text = DIM_DARK, DIM, RED
     else:
-        body, face, text = DIM_DARK, DIM, MUTED
+        body, face, text = DIM_DARK, DIM, RED if state == "one" else MUTED
     glow_color = AMBER_GLOW if momentum else TEAL_GLOW
-    if glow:
-        d.polygon(_shape(OUTLINE, cx, cy, r * (1.0 + 0.16 * glow), angle), fill=_mix(BG, glow_color, 0.45 * glow))
+    if momentum:
+        edge = AMBER_GLOW if lit else AMBER_FACE
+    else:
+        edge = {"success": TEAL_GLOW, "rolling": WHITE, "one": RED}.get(state, MUTED)
     outline = _shape(OUTLINE, cx, cy, r, angle)
     front = _shape(FACE, cx, cy, r, angle)
-    d.polygon(outline, fill=body)
-    d.polygon(front, fill=face)
-    if state == "one":
-        edge = RED
-    elif state == "success":
-        edge = glow_color
-    elif state == "rolling":
-        edge = AMBER_GLOW if momentum else WHITE
+    stroke, stroke_color = 0, None
+    if rejected:
+        def dim(color, strength=1.0):
+            return _mix(BG, color, strength * REJECTED)
+
+        stroke, stroke_color = 3 * SS, dim(body, 0.5)
+        d.polygon(outline, fill=dim(body, 0.4))
+        d.polygon(front, fill=dim(face, 0.35))
+        _hatch(img, outline, dim(AMBER_FACE if lit else HATCH_GRAY, 0.72), 9 * SS, 3)
+        edge, text = dim(edge), dim(NUMBER_GOLD if lit else text, 0.85)
     else:
-        edge = AMBER_FACE if momentum and state == "fail" else MUTED  # "rejected" Momentum dice go fully gray
+        if glow:
+            d.polygon(_shape(OUTLINE, cx, cy, r * (1.0 + 0.16 * glow), angle), fill=_mix(BG, glow_color, 0.45 * glow))
+        d.polygon(outline, fill=body)
+        d.polygon(front, fill=face)
     w = 2 * SS
     d.line(outline + [outline[0]], fill=edge, width=w, joint="curve")
     for a, b in ((front[1], outline[1]), (front[3], outline[5]), (front[2], outline[3])):
         d.line([a, b], fill=edge, width=w)
     d.line(front + [front[0]], fill=edge, width=w, joint="curve")
-    d.text((cx, cy - r * 0.12), str(value), font=_font(int(r * 0.68)), fill=text, anchor="mm")
+    d.text((cx, cy - r * 0.12), str(value), font=_font(int(r * 0.68)), fill=text, anchor="mm",
+           stroke_width=stroke, stroke_fill=stroke_color)
 
 
 def _plan(base: list[list[int]], momentum: list[list[int]], animate: str, rng: random.Random,
@@ -313,8 +340,8 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
 
     base and momentum are dice chains as rolled, where every die after the first in a chain is a bonus die
     from an explosion. animate is "all", "momentum" (only Momentum dice tumble), or "none" (a still image).
-    momentum_state is None, "pending", "passed", or "rejected". Rejected Momentum dice are drawn gray, and the
-    caption doesn't change between pending and passed, so a vote passing never needs a new image.
+    momentum_state is None, "pending", "passed", or "rejected". Rejected Momentum dice are
+    crosshatched and dimmed, with their results still showing. The caption doesn't change between pending and passed, so a vote passing never needs a new image.
     """
     momentum = momentum or []
     rng = random.Random(seed)
@@ -489,7 +516,8 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 # ends in an arrow instead of a closed end, and the next row's piece starts with one, like a
                 # line of text carrying on.
                 ys = sorted(by_row)
-                color = _mix(BG, BURST, 0.75)
+                gone = rejected and dice[members[0]].momentum
+                color = _mix(BG, BURST, 0.75 * (REJECTED if gone else 1.0))
                 for n, y in enumerate(ys):
                     xs = by_row[y]
                     x0, x1 = (min(xs) - DIE * 0.42) * SS, (max(xs) + DIE * 0.42) * SS
@@ -522,12 +550,12 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 angle = die.spin * (1 - _ease(p)) * math.pi
                 wobble = 1.0 + 0.06 * math.sin(p * math.pi * 5)
                 bounce = -abs(math.sin(p * math.pi * 3)) * (1 - p) * DIE * 0.4 * SS
-                _draw_die(d, cx, cy + bounce, r * wobble, rng.randint(1, 10), momentum=die.momentum, state="rolling",
+                _draw_die(img, cx, cy + bounce, r * wobble, rng.randint(1, 10), momentum=die.momentum, state="rolling",
                           angle=angle)
                 continue
-            if die.momentum and rejected:
-                state = "rejected"
-            elif die.value >= aim(die):
+            gone = die.momentum and rejected
+            keep = REJECTED if gone else 1.0  # a rejected die's burst dims with it
+            if die.value >= aim(die):
                 state = "success"
             elif die.value == 1:
                 state = "one"
@@ -535,7 +563,7 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 state = "fail"
             since = f - die.settle
             pop = 1.0 + 0.12 * max(0.0, 1 - since / 3)
-            glow = (1.0 if since > 2 else since / 2) if state == "success" else 0.0
+            glow = (1.0 if since > 2 else since / 2) if state == "success" and not gone else 0.0
             boom = f - die.burst
             if die.explodes and 0 <= boom <= 6:
                 b = min(1.0, boom / 3)
@@ -543,15 +571,16 @@ def render(base: list[list[int]], momentum: list[list[int]] | None = None, *, ta
                 settle = 0.0 if boom < 4 else (boom - 4) / 3
                 size = 1.0 + 0.9 * b - 0.55 * settle
                 fade = 1.0 - (1.0 - LINGER) * settle
-                _burst(d, cx, cy, r * size, points=12, inner=0.55, angle=boom * 0.15, fade=fade)
+                _burst(d, cx, cy, r * size, points=12, inner=0.55, angle=boom * 0.15, fade=fade * keep)
                 pop = 1.0 + 0.18 * math.sin(min(boom, 6) / 6 * math.pi)
             elif die.explodes and boom > 6 and marks:
-                _burst(d, cx, cy, r * 1.35, points=12, inner=0.55, angle=6 * 0.15, fade=LINGER)
-            _draw_die(d, cx, cy, r * pop * (1 + 0.12 * lift.get(i, 0.0)), die.value, momentum=die.momentum,
-                      state=state, glow=glow)
+                _burst(d, cx, cy, r * 1.35, points=12, inner=0.55, angle=6 * 0.15, fade=LINGER * keep)
+            _draw_die(img, cx, cy, r * pop * (1 + 0.12 * lift.get(i, 0.0)), die.value, momentum=die.momentum,
+                      state=state, glow=glow, rejected=gone)
         for i, die in enumerate(dice):
             if die.bonus and (f >= die.settle or f >= total):
-                _burst(d, positions[i][0] * SS - r * 0.78, positions[i][1] * SS - r * 0.78, 13 * SS, points=8)
+                _burst(d, positions[i][0] * SS - r * 0.78, positions[i][1] * SS - r * 0.78, 13 * SS, points=8,
+                       fade=REJECTED if die.momentum and rejected else 1.0)
 
         if initiative:
             # A faint line between people, hidden while the rows trade places.

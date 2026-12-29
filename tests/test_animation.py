@@ -85,3 +85,42 @@ def test_roll_initiative_returns_dice_for_drawing():
     assert text.startswith("## Initiative") and len(dice_lines) == 2
     assert [name for name, _, _ in drawn] == ["Thug", "Boss"]
     assert sum(len(c) for c in drawn[0][1]) >= 4
+
+
+def drawn(value, state, *, momentum=True, rejected=False):
+    """The colors in one die, drawn on its own."""
+    img = Image.new("RGB", (240, 240), A.BG)
+    A._draw_die(img, 120, 120, 76, value, momentum=momentum, state=state, rejected=rejected)
+    return {color for _, color in img.getcolors(maxcolors=100_000)}
+
+
+def test_momentum_dice_always_have_an_amber_edge():
+    assert A.AMBER_GLOW in drawn(9, "success")
+    for value, state in ((4, "fail"), (1, "one")):
+        assert A.AMBER_FACE in drawn(value, state)
+        assert A.AMBER_FACE not in drawn(value, state, momentum=False)
+    assert A.RED in drawn(1, "one")  # the number stays red
+
+
+def test_rejected_momentum_dice_are_dim_but_keep_their_results():
+    looks = [drawn(value, state, rejected=True) for value, state in ((9, "success"), (4, "fail"), (1, "one"))]
+    for colors in looks:
+        assert max(max(c) for c in colors) < 100  # nothing bright is left
+    assert A._mix(A.BG, A.AMBER_GLOW, A.REJECTED) in looks[0]
+    assert A._mix(A.BG, A.AMBER_FACE, A.REJECTED) in looks[1]
+    assert looks[0] != looks[1] != looks[2]
+
+
+def test_rejecting_dims_only_the_momentum_dice():
+    def picture(state):
+        data, _ = A.render([[8], [10, 3], [5], [1]], [[9], [10, 8], [4], [1]], momentum_state=state,
+                           animate="none")
+        return Image.open(io.BytesIO(data)).convert("RGB")
+
+    passed, rejected = picture("passed"), picture("rejected")
+    regular = (0, 0, passed.width, A.PAD + A.DIE - 10)
+    momentum = (0, A.PAD + A.DIE + A.GAP, passed.width, A.PAD + 2 * A.DIE + A.GAP + 6)
+    assert passed.crop(regular).tobytes() == rejected.crop(regular).tobytes()
+    # The dice, burst, star, and bracket all dim together.
+    assert max(high for _, high in passed.crop(momentum).getextrema()) > 200
+    assert max(high for _, high in rejected.crop(momentum).getextrema()) < 110
