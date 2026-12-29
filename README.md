@@ -63,6 +63,8 @@ pip install -e ".[dev]"
 pytest
 ```
 
+The tests also run on GitHub for every push to `main` and every pull request. Publishing a release runs them again, checks that the tag matches the version in `pyproject.toml`, and then builds and publishes the Docker image. If either check fails, nothing is published.
+
 Run the bot outside Docker with `DISCORD_TOKEN=... python -m storypath_roller`. The code is in `storypath_roller/`:
 
 | File | What it holds |
