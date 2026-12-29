@@ -424,7 +424,10 @@ async def shoot():
         (OUT / "_page.html").unlink(missing_ok=True)
         await browser.close()
     for name, data in dice_examples():
-        save_gif(OUT / name, loop_gif(data))
+        if name.endswith(".gif"):
+            save_gif(OUT / name, loop_gif(data))
+        else:
+            (OUT / name).write_bytes(data)
         print("wrote", name)
     (OUT / "avatar.png").unlink(missing_ok=True)
 
