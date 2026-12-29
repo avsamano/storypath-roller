@@ -16,6 +16,10 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 futures-util = { version = "0.3.34", default-features = false }
 getrandom = "0.3"
 gif = "0.14.2"
+http-body-util = "0.1.5"
+hyper = { version = "1", default-features = false }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "rustls-platform-verifier"] }
+hyper-util = { version = "0.1.23", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 png = "0.18.1"
 regex-lite = "0.1.9"
 rusqlite = { version = "0.44.0", features = ["bundled"] }

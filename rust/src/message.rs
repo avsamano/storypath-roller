@@ -9,6 +9,7 @@ pub const RED: u32 = 0xE74C3C;
 pub const GOLD: u32 = 0xF1C40F;
 pub const BLURPLE: u32 = 0x5865F2;
 pub const DARK_TEAL: u32 = 0x11806A;
+pub const DARK_GOLD: u32 = 0xC27C0E;
 
 /// Only the person who clicked sees it.
 const PRIVATE: u64 = 64;
@@ -28,24 +29,50 @@ pub fn title(text: &str) -> String {
     })
 }
 
+/// A titled part of a card.
+#[derive(Clone, Debug)]
+pub struct Section {
+    pub name: String,
+    pub text: String,
+    /// Sits beside its neighbors instead of taking the whole width.
+    pub narrow: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Embed {
     pub title: String,
     pub description: String,
     pub color: u32,
-    pub fields: Vec<(String, String)>,
+    pub fields: Vec<Section>,
     pub footer: String,
     pub thumbnail: String,
 }
 
+/// The most text Discord allows in one section.
+const SECTION: usize = 1024;
+
 impl Embed {
+    pub fn section(&mut self, name: impl Into<String>, text: impl AsRef<str>) {
+        let (name, text) = (name.into(), cut(text.as_ref(), SECTION));
+        self.fields.push(Section {
+            name,
+            text,
+            narrow: false,
+        });
+    }
+
+    pub fn column(&mut self, name: impl Into<String>, text: impl AsRef<str>) {
+        self.section(name, text);
+        self.fields.last_mut().expect("just added").narrow = true;
+    }
+
     pub fn json(&self) -> Value {
         let mut out = json!({"title": self.title, "color": self.color});
         if !self.description.is_empty() {
             out["description"] = json!(self.description);
         }
         if !self.fields.is_empty() {
-            let field = |(name, value): &(String, String)| json!({"name": name, "value": value, "inline": false});
+            let field = |s: &Section| json!({"name": s.name, "value": s.text, "inline": s.narrow});
             out["fields"] = self.fields.iter().map(field).collect();
         }
         if !self.footer.is_empty() {
@@ -220,7 +247,7 @@ pub fn menu_of_many(id: impl Into<String>, placeholder: &str, choices: &[Choice]
 #[derive(Clone, Debug)]
 pub struct Field {
     pub id: &'static str,
-    pub label: &'static str,
+    pub label: String,
     pub value: String,
     pub required: bool,
     pub max: u16,
@@ -230,10 +257,10 @@ pub struct Field {
 }
 
 impl Field {
-    pub fn new(id: &'static str, label: &'static str, max: u16) -> Self {
+    pub fn new(id: &'static str, label: impl Into<String>, max: u16) -> Self {
         Self {
             id,
-            label,
+            label: label.into(),
             max,
             value: String::new(),
             required: true,
@@ -275,4 +302,23 @@ pub fn form(id: impl Into<String>, title: &str, intro: &str, fields: &[Field]) -
         parts.push(label);
     }
     json!({"custom_id": id.into(), "title": cut(title, 45), "components": parts})
+}
+
+/// A pop-up form with a place to drop one file.
+pub fn upload_form(id: impl Into<String>, title: &str) -> Value {
+    let drop = json!({"type": 19, "custom_id": "file", "min_values": 1, "max_values": 1, "required": true});
+    let label = json!({"type": 18, "label": "Character sheet (.yaml or .txt)", "description": "Your filled-in template",
+        "component": drop});
+    json!({"custom_id": id.into(), "title": cut(title, 45), "components": [label]})
+}
+
+/// A menu of everyone in the server, or of its text channels. Discord fills it in.
+pub fn people_menu(id: impl Into<String>, placeholder: &str, optional: bool) -> Value {
+    json!({"type": 5, "custom_id": id.into(), "placeholder": placeholder, "min_values": u8::from(!optional),
+        "max_values": 1})
+}
+
+pub fn channel_menu(id: impl Into<String>, placeholder: &str) -> Value {
+    json!({"type": 8, "custom_id": id.into(), "placeholder": placeholder, "channel_types": [0], "min_values": 1,
+        "max_values": 1})
 }

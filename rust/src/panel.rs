@@ -7,10 +7,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
+
+use crate::character_panel::CharacterPanel;
 use crate::discord::{Press, Result};
 use crate::game::App;
-use crate::message::Message;
+use crate::initiative::InitiativePanel;
+use crate::message::{Embed, Message, Style, button};
+use crate::request_panel::RequestPanel;
 use crate::roll_panel::{BonusPanel, RollPanel, SgPicker, WhoPicker};
+use crate::sg_panel::SgPanel;
+use crate::spend_panel::SpendPanel;
 
 const TIMEOUT: Duration = Duration::from_secs(14 * 60);
 const EXPIRED: &str =
@@ -23,6 +30,11 @@ pub enum Screen {
     SgPicker(SgPicker),
     Who(WhoPicker),
     Bonus(BonusPanel),
+    Character(Box<CharacterPanel>),
+    Sg(Box<SgPanel>),
+    Request(Box<RequestPanel>),
+    Initiative(Box<InitiativePanel>),
+    Spend(Box<SpendPanel>),
 }
 
 /// What happens after a click on a panel.
@@ -31,19 +43,65 @@ pub enum Next {
     Show,
     /// Leave the message alone. The click was already answered.
     Stay,
-    /// Switch to another screen.
+    /// Switch to another screen. Its Back button goes where this one's did.
     Open(Screen),
+    /// Switch to another screen whose Back button comes back here.
+    Push(Screen),
+    /// Go back with a note about what happened. With nothing to go back to, close and say `text`.
+    Leave {
+        note: Option<String>,
+        text: &'static str,
+    },
     /// The panel is finished, and its message was already changed.
     Close,
 }
 
+/// What a Back or Cancel button does.
+pub const CANCEL: Next = Next::Leave {
+    note: None,
+    text: "Cancelled.",
+};
+
+impl Next {
+    /// Finish with the same words either way.
+    pub fn done(text: &'static str) -> Self {
+        Next::Leave {
+            note: Some(text.into()),
+            text,
+        }
+    }
+}
+
 /// Makes the ID for each button on a panel.
-pub struct Ids<'a>(&'a str);
+pub struct Ids<'a> {
+    key: &'a str,
+    /// There's a screen to go back to.
+    back: bool,
+}
 
 impl Ids<'_> {
     pub fn of(&self, action: &str) -> String {
-        format!("p:{}:{action}", self.0)
+        format!("p:{}:{action}", self.key)
     }
+
+    /// A plain button.
+    pub fn button(&self, action: &str, label: impl Into<String>) -> Value {
+        button(self.of(action), label, Style::Secondary)
+    }
+
+    /// Back when this screen came from another one, or Cancel when it's the first.
+    pub fn leave(&self) -> Value {
+        if self.back {
+            button(self.of("cancel"), "◂ Back", Style::Primary)
+        } else {
+            button(self.of("cancel"), "Cancel", Style::Danger)
+        }
+    }
+}
+
+/// A screen's message: a card and its buttons.
+pub fn show(card: &Embed, rows: Vec<Vec<Value>>) -> Message {
+    Message::new().replace_all().embed(card).rows(rows)
 }
 
 impl Screen {
@@ -53,6 +111,11 @@ impl Screen {
             Screen::SgPicker(s) => s.render(ids),
             Screen::Who(s) => s.render(ids),
             Screen::Bonus(s) => s.render(ids),
+            Screen::Character(s) => s.render(ids),
+            Screen::Sg(s) => s.render(ids),
+            Screen::Request(s) => s.render(ids),
+            Screen::Initiative(s) => s.render(ids),
+            Screen::Spend(s) => s.render(ids),
         }
     }
 
@@ -68,6 +131,20 @@ impl Screen {
             Screen::SgPicker(s) => s.press(app, press, action, ids).await,
             Screen::Who(s) => s.press(app, press, action).await,
             Screen::Bonus(s) => s.press(app, press, action, ids).await,
+            Screen::Character(s) => s.press(app, press, action, ids).await,
+            Screen::Sg(s) => s.press(app, press, action, ids).await,
+            Screen::Request(s) => s.press(app, press, action, ids).await,
+            Screen::Initiative(s) => s.press(app, press, action, ids).await,
+            Screen::Spend(s) => s.press(app, press, action, ids).await,
+        }
+    }
+
+    /// Someone came back to this screen.
+    async fn returned(&mut self, app: &App, press: &Press, note: Option<String>) -> Result<()> {
+        match self {
+            Screen::Character(s) => s.returned(app, press, note).await,
+            Screen::Sg(s) => s.returned(app, press, note).await,
+            _ => Ok(()),
         }
     }
 }
@@ -79,6 +156,8 @@ struct Panel {
     clicked: Instant,
     /// None once the panel has closed.
     screen: Option<Screen>,
+    /// The screens that Back goes to, most recent last.
+    back: Vec<Screen>,
 }
 
 #[derive(Default)]
@@ -119,12 +198,16 @@ impl App {
     /// Answer a command or button with a new panel.
     pub async fn open_panel(&self, press: &Press, mut screen: Screen) -> Result<()> {
         let key = new_key();
-        let message = screen.render(&Ids(&key));
+        let message = screen.render(&Ids {
+            key: &key,
+            back: false,
+        });
         let panel = Panel {
             owner: press.user,
             token: press.token.clone(),
             clicked: Instant::now(),
             screen: Some(screen),
+            back: Vec::new(),
         };
         self.panels
             .all()
@@ -158,7 +241,10 @@ impl App {
         };
         panel.token.clone_from(&press.token);
         panel.clicked = Instant::now();
-        let ids = Ids(key);
+        let ids = Ids {
+            key,
+            back: !panel.back.is_empty(),
+        };
         let next = screen.press(self, press, action, &ids).await;
         let mut show = false;
         match next {
@@ -167,6 +253,23 @@ impl App {
                 return Ok(());
             }
             Ok(Next::Open(other)) => (screen, show) = (other, true),
+            Ok(Next::Push(other)) => {
+                panel.back.push(std::mem::replace(&mut screen, other));
+                show = true;
+            }
+            Ok(Next::Leave { note, text }) => {
+                let Some(before) = panel.back.pop() else {
+                    self.panels.all().remove(key);
+                    let message = Message::new().replace_all().content(text);
+                    return self.change_panel(press, message).await;
+                };
+                screen = before;
+                if let Err(e) = screen.returned(self, press, note).await {
+                    panel.screen = Some(screen);
+                    return Err(e);
+                }
+                show = true;
+            }
             Ok(Next::Show) => show = true,
             Ok(Next::Stay) => {}
             Err(e) => {
@@ -174,11 +277,24 @@ impl App {
                 return Err(e);
             }
         }
+        let ids = Ids {
+            key,
+            back: !panel.back.is_empty(),
+        };
         let message = show.then(|| screen.render(&ids));
         panel.screen = Some(screen);
         match message {
-            Some(message) => self.discord.update(press, message).await,
+            Some(message) => self.change_panel(press, message).await,
             None => Ok(()),
+        }
+    }
+
+    /// Change the panel's message, whether or not this click has been answered yet.
+    async fn change_panel(&self, press: &Press, message: Message) -> Result<()> {
+        if press.answered() {
+            self.discord.change(&press.token, message).await
+        } else {
+            self.discord.update(press, message).await
         }
     }
 
@@ -213,6 +329,7 @@ mod tests {
                 token: key.into(),
                 clicked,
                 screen: screen(),
+                back: Vec::new(),
             };
             panels
                 .all()

@@ -319,13 +319,12 @@ pub fn roll_message(
             .as_deref()
             .filter(|e| !e.is_empty())
             .unwrap_or("an Edge");
-        card.fields.push((
+        card.section(
             format!("Rerolled with {edge}"),
             format!("~~{}~~", format_chains(&old.base)),
-        ));
+        );
     }
-    card.fields
-        .push(("Dice".into(), format_chains(&payload.result.base)));
+    card.section("Dice", format_chains(&payload.result.base));
     if let (true, Some(status)) = (spec.momentum != 0, payload.momentum_status.as_deref()) {
         let mut dice = format_chains(&payload.result.momentum_dice);
         let word = match status {
@@ -336,12 +335,11 @@ pub fn roll_message(
                 "rejected"
             }
         };
-        card.fields
-            .push((format!("Momentum dice ({}, {word})", spec.momentum), dice));
+        card.section(format!("Momentum dice ({}, {word})", spec.momentum), dice);
     }
     let details = details(payload);
     if !details.is_empty() {
-        card.fields.push(("Bonuses".into(), details.join("\n")));
+        card.section("Bonuses", details.join("\n"));
     }
     let footer: Vec<&str> = momentum
         .into_iter()

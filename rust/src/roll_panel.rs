@@ -11,7 +11,7 @@ use crate::message::{
     menu_of_many, title, with_emoji,
 };
 use crate::momentum;
-use crate::panel::{Ids, Next, Screen};
+use crate::panel::{CANCEL, Ids, Next, Screen};
 use crate::render;
 use crate::sheet::{self, Bonus, FACETS, Setup, Sheet, display, norm};
 
@@ -103,10 +103,13 @@ async fn roll_and_close(
     press: &Press,
     place: &Place,
     attempt: Attempt<'_>,
-    done: &str,
-) -> Result<bool> {
+    done: &'static str,
+) -> Result<(bool, Next)> {
     let (message, rolled) = match app.post_roll(place, attempt).await {
-        Ok(None) => (Message::text(done), true),
+        Ok(None) => {
+            let note = Some("Rolled.".into());
+            return Ok((true, Next::Leave { note, text: done }));
+        }
         Ok(Some(shown)) => (
             Message::text(format!("🔒 {}", shown.plain))
                 .embed(&shown.card)
@@ -117,7 +120,7 @@ async fn roll_and_close(
         Err(e) => return Err(e),
     };
     app.discord.change(&press.token, message).await?;
-    Ok(rolled)
+    Ok((rolled, Next::Close))
 }
 
 impl RollPanel {
@@ -355,7 +358,7 @@ impl RollPanel {
                 "Save Roll Setup",
                 Style::Secondary,
             ),
-            button(ids.of("cancel"), "Cancel", Style::Danger),
+            ids.leave(),
         ]);
         rows
     }
@@ -484,11 +487,12 @@ impl RollPanel {
         ids: &Ids<'_>,
     ) -> Result<Next> {
         let limit = self.max_momentum();
+        let skill = self.picks.skill.clone();
         let p = &mut self.picks;
         let picked = || Some(press.value().to_string());
         match action {
             "attribute" => (p.attribute, p.setup) = (picked(), None),
-            "skill" => (p.skill, p.setup, self.bonus_page) = (picked(), None, 0),
+            "skill" => (p.skill, p.setup) = (picked(), None),
             "facet" => p.facet = picked().filter(|f| f != "none"),
             "setup" => self.use_setup(press.value()),
             "bonuses" => {
@@ -529,13 +533,10 @@ impl RollPanel {
                 return Ok(Next::Stay);
             }
             "cancel" => {
-                app.discord
-                    .update(
-                        press,
-                        Message::new().replace_all().content("Roll cancelled."),
-                    )
-                    .await?;
-                return Ok(Next::Close);
+                return Ok(Next::Leave {
+                    note: None,
+                    text: "Roll cancelled.",
+                });
             }
             "roll" => return self.roll(app, press).await,
             _ => {
@@ -554,6 +555,9 @@ impl RollPanel {
                     _ => {}
                 }
             }
+        }
+        if self.picks.skill != skill {
+            self.bonus_page = 0; // other bonuses apply now
         }
         Ok(Next::Show)
     }
@@ -581,7 +585,6 @@ impl RollPanel {
         if p.note.is_empty() {
             p.note.clone_from(&setup.note);
         }
-        self.bonus_page = 0;
     }
 
     fn save_form(&self, ids: &Ids<'_>) -> Value {
@@ -676,12 +679,11 @@ impl RollPanel {
             opposed: p.opposed.clone(),
         };
         let done = "Rolled. Run /roll again for another.";
-        if roll_and_close(app, press, &place, attempt, done).await?
-            && let Some(id) = p.request
-        {
+        let (rolled, next) = roll_and_close(app, press, &place, attempt, done).await?;
+        if let (true, Some(id)) = (rolled, p.request) {
             app.store().use_request(id)?;
         }
-        Ok(Next::Close)
+        Ok(next)
     }
 }
 
@@ -692,13 +694,6 @@ fn bonus_choice(bonus: &Bonus, picked: bool) -> Choice {
         &bonus.applies_to
     };
     Choice::new(bonus.label(), &bonus.name, picked).about(about)
-}
-
-async fn cancelled(app: &App, press: &Press) -> Result<Next> {
-    app.discord
-        .update(press, Message::new().replace_all().content("Cancelled."))
-        .await?;
-    Ok(Next::Close)
 }
 
 /// The SG picks any character, or rolls for a one-off NPC.
@@ -745,7 +740,7 @@ impl SgPicker {
         let buttons = vec![
             button(ids.of("npc"), "One-off NPC", Style::Primary),
             button(ids.of("secret"), format!("{mark}Secret"), style),
-            button(ids.of("cancel"), "Cancel", Style::Danger),
+            ids.leave(),
         ];
         let card = Embed {
             title: "SG roll".into(),
@@ -766,7 +761,7 @@ impl SgPicker {
     ) -> Result<Next> {
         match action {
             "secret" => self.secret = !self.secret,
-            "cancel" => return cancelled(app, press).await,
+            "cancel" => return Ok(CANCEL),
             "character" => {
                 let picks = Picks {
                     secret: self.secret,
@@ -823,20 +818,14 @@ impl SgPicker {
             request: None,
             opposed: None,
         };
-        roll_and_close(
-            app,
-            press,
-            &place,
-            attempt,
-            "Rolled. Run the command again for another.",
-        )
-        .await?;
-        Ok(Next::Close)
+        let done = "Rolled. Run the command again for another.";
+        let (_, next) = roll_and_close(app, press, &place, attempt, done).await?;
+        Ok(next)
     }
 }
 
 /// A whole number typed with only digits.
-fn digits(text: &str) -> Option<i64> {
+pub fn digits(text: &str) -> Option<i64> {
     text.parse()
         .ok()
         .filter(|_| text.bytes().all(|b| b.is_ascii_digit()))
@@ -882,17 +871,16 @@ impl WhoPicker {
             color: DARK_TEAL,
             ..Embed::default()
         };
-        let cancel = button(ids.of("cancel"), "Cancel", Style::Danger);
         Message::new()
             .no_text()
             .embed(&card)
-            .rows(vec![character_menu(ids, &self.mine), vec![cancel]])
+            .rows(vec![character_menu(ids, &self.mine), vec![ids.leave()]])
     }
 
     pub async fn press(&mut self, app: &App, press: &Press, action: &str) -> Result<Next> {
         match action {
             "character" => open_picked(app, press, Picks::default()).await,
-            "cancel" => cancelled(app, press).await,
+            "cancel" => Ok(CANCEL),
             _ => Ok(Next::Show),
         }
     }

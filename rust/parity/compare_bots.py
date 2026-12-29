@@ -21,7 +21,8 @@ sys.path.insert(0, ".")
 import discord  # noqa: E402
 from aiohttp import web  # noqa: E402
 
-from storypath_roller import animation, bot as B, dice, sheet as S  # noqa: E402
+from storypath_roller import animation, bot as B, dice, home, panels, sheet as S, ui  # noqa: E402
+from storypath_roller.core import context as fresh_context  # noqa: E402
 from storypath_roller.db import Store  # noqa: E402
 
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
@@ -61,7 +62,7 @@ def channel(cid):
         return {"id": str(cid), "type": 11, "name": f"thread-{cid}", "guild_id": str(GUILD), "parent_id": str(PARENTS[cid]),
                 "owner_id": str(SG), "message_count": 0, "member_count": 1,
                 "thread_metadata": {"archived": False, "auto_archive_duration": 1440, "archive_timestamp": STAMP, "locked": False}}
-    allow = [{"id": str(SG_ROLE), "type": 0, "allow": MANAGE_THREADS, "deny": "0"}] if cid in (GAME, QUIET_GAME) else []
+    allow = [{"id": str(SG_ROLE), "type": 0, "allow": MANAGE_THREADS, "deny": "0"}] if cid in (GAME, QUIET_GAME, NO_GAME) else []
     return {"id": str(cid), "type": 0, "name": f"channel-{cid}", "guild_id": str(GUILD), "position": cid, "parent_id": None,
             "permission_overwrites": [{"id": str(GUILD), "type": 0, "allow": "0", "deny": "0"}, *allow]}
 
@@ -87,11 +88,15 @@ class Server:
         app = web.Application(client_max_size=50_000_000)
         app.router.add_route("*", "/api/v10/{path:.*}", self.handle)
         app.router.add_get("/", self.gateway)
+        app.router.add_get("/files/{n}", self.file)
         self.runner = web.AppRunner(app, shutdown_timeout=0.1)
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await site.start()
         self.address = "127.0.0.1:%d" % site._server.sockets[0].getsockname()[1]
+
+    async def file(self, request):
+        return web.Response(body=FILES[int(request.match_info["n"])])
 
     def post(self, cid, body, owner=None):
         """Private messages are numbered apart, so answering a click sooner doesn't change the numbers on posts."""
@@ -241,20 +246,29 @@ def parts(components):
 def tidy(c):
     """One button or menu as a person would see it, plus its ID when both versions share it."""
     found = SHARED_IDS.match(c["custom_id"])
-    out = {"id": found and found[0], "label": c.get("label"), "style": c.get("style"), "off": bool(c.get("disabled")),
+    out = {"id": found and found[0], "kind": c["type"], "label": c.get("label"), "style": c.get("style"), "off": bool(c.get("disabled")),
            "emoji": (c.get("emoji") or {}).get("name"), "text": c.get("placeholder")}
-    if c["type"] == 3:
-        out |= {"min": c.get("min_values", 1), "max": c.get("max_values", 1),
-                "options": [(o["label"], o["value"], o.get("description"), bool(o.get("default"))) for o in c["options"]]}
+    if c["type"] != 2:
+        out |= {"min": c.get("min_values", 1), "max": c.get("max_values", 1), "channels": c.get("channel_types"),
+                "options": [(o["label"], o.get("description"), bool(o.get("default"))) for o in c.get("options", [])]}
+        if out["text"] == "Switch character":  # Rust keeps this in order after an import too
+            out["options"].sort()
     return out
 
 
+def words(text):
+    """Leave out small differences: the bots run a moment apart, and list who approved a vote in another order."""
+    text = re.sub(r"<t:\d+", "<t:", text or "")
+    text = re.sub(r"near line \d+", "near line N", text)  # they blame a different line for some broken files
+    return re.sub(r"(?<=Approved: ).*", lambda m: ", ".join(sorted(m[0].split(", "))), text)
+
+
 def look(msg):
-    embeds = [{"title": e.get("title"), "text": e.get("description"), "color": e.get("color"),
+    embeds = [{"title": e.get("title"), "text": words(e.get("description")), "color": e.get("color"),
                "fields": [(f["name"], f["value"], f.get("inline", False)) for f in e.get("fields", [])],
                "footer": (e.get("footer") or {}).get("text"), "picture": (e.get("thumbnail") or {}).get("url")}
               for e in msg.get("embeds") or []]
-    return {"channel": msg["channel"], "owner": msg["owner"], "text": msg.get("content") or "", "embeds": embeds,
+    return {"channel": msg["channel"], "owner": msg["owner"], "text": words(msg.get("content")), "embeds": embeds,
             "rows": parts(msg.get("components")), "files": [a.get("filename") for a in msg.get("attachments") or []]}
 
 
@@ -271,7 +285,7 @@ def inputs(form):
 
 def form_look(form):
     text = [c["content"] for c in form["components"] if c["type"] == 10]
-    boxes = [{"label": label, "about": about, "value": i.get("value"), "hint": i.get("placeholder"), "max": i.get("max_length"),
+    boxes = [{"kind": i["type"], "label": label, "about": about, "value": i.get("value"), "hint": i.get("placeholder"), "max": i.get("max_length"),
               "required": i.get("required", True)} for i, label, about in inputs(form)]
     return {"title": form["title"], "text": text, "boxes": boxes}
 
@@ -331,6 +345,42 @@ class RustBot:
     async def stop(self):
         self.run.stdin.close()
         await self.run.wait()
+
+
+def first_bonus_page():
+    """Python stays on the same page of bonuses when the Skill changes. Rust goes back to the first."""
+    rebuild = ui.RollPanel.rebuild
+
+    def run(self):
+        if self.__dict__.setdefault("last_skill", self.state.skill) != self.state.skill:
+            self.state.bonus_page = 0
+        self.last_skill = self.state.skill
+        rebuild(self)
+    ui.RollPanel.rebuild = run
+
+
+def refresh_first(panel, *names):
+    """These Python screens act on the session and settings from when they were shown. Rust reads the current ones, so
+    give Python the current ones too."""
+    def wrap(method):
+        async def run(self, interaction, *args):
+            self.ctx = await fresh_context(interaction)
+            return await method(self, interaction, *args)
+        return run
+
+    for name in names:
+        setattr(panel, name, wrap(getattr(panel, name)))
+    if hasattr(panel, "act") and panel is home.CharacterPanel:
+        act = panel.act
+
+        def fresh_act(self, action, done_screen=None):
+            async def run(interaction):
+                self.ctx = await fresh_context(interaction)
+                if self.char:  # Set Inspiration would save an old copy
+                    self.char = await self.ctx.store.get_character(self.char.id)
+                await act(self, action, done_screen)(interaction)
+            return run
+        panel.act = fresh_act
 
 
 # The game they play
@@ -416,16 +466,26 @@ def dump(path):
     for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
         rows = []
         for row in db.execute(f"SELECT * FROM {table}"):
-            row = {k: v for k, v in dict(row).items() if k not in ("created_at", "updated_at", "deadline")}
+            row = {k: v for k, v in dict(row).items() if k not in ("created_at", "updated_at", "ended_at", "deadline")}
             for key, value in row.items():
                 if key in ("payload", "data", "cast_ids", "voters", "ballots", "injuries"):
                     row[key] = without_blanks(json.loads(value))
+                elif table == "events" and key == "channel_id":  # none means the game's own channel
+                    row[key] = value or row["game_channel_id"]
                 elif key == "sheet_yaml":  # Rust keeps more of the file's own layout, so compare what it says
                     row[key] = S.parse(value).raw
             rows.append(row)
         out[table] = rows
     db.close()
     return out
+
+
+def files():
+    """Sheets people might upload, good and bad."""
+    good = [character(name) for name in ("New One", "Ana One", "Bea Two", "Extra Person", "Guard Five", "Zed: the 2nd")]
+    odd = character("Plain Jane").split("\nedges:")[0] + "\nedges:\n  - name: Iron Will\n  - name: 7\n    dots: 2\n"
+    bad = ["name: [", "just words", "name: X\nattributes: {might: 99}\n", "", "a: 1\n" * 30_000]
+    return [text.encode() for text in [*good, "\ufeff" + good[0], odd, *bad]] + [b"\xff\xfe\x00bad"]
 
 
 # Picking what to click
@@ -435,23 +495,36 @@ WORDS = ["Keen Sense", "Ana's plan", "no", "Pick a lock", "x" * 300, "A: b #c", 
 NUMBERS = ["", "1", "2", "3", "5", "+2", "0", "12", "40", "99", "-1", "ab"]
 
 
+SEEN = {}
+
+
+def plain(label):
+    return re.sub(r"\d+", "N", label or "")
+
+
 def pick(server):
     """Something a person could click now, as a description that works for either bot."""
-    uid = rng.choice([SG, ANA, ANA, BEA, BEA, CAL, CAL, STRANGER])
+    # Even seeds are mostly the SG, who has the most screens.
+    uid = SG if SEED % 2 == 0 and rng.random() < 0.7 else rng.choice([SG, ANA, ANA, BEA, BEA, CAL, CAL, STRANGER])
     if uid in server.forms and rng.random() < 0.85:
         typed = []
         for box, label, _ in inputs(server.forms[uid][0]):
+            if box["type"] == 19:
+                typed.append(rng.choice([*range(len(FILES)), *range(8)]))
+                continue
             number = box.get("max_length", 99) <= 2
             text = rng.choice(NUMBERS if number else WORDS)[: box.get("max_length", 99)]
+            if box.get("max_length") == 10:
+                text = rng.choice(["", "2026-12-28", "2027-02-31", "soon", "2027-1-5"])
             if number and rng.random() < 0.6:
                 text = "4"
             typed.append(text or ("1" if box.get("required", True) else ""))
         return ("form", uid, typed)
     if rng.random() < 0.02:
         return ("chores", uid)
-    if rng.random() < 0.1:
+    if rng.random() < 0.08:
         return ("command", uid, rng.choice([GAME, THREAD, THREAD, PRACTICE, NO_SESSION, QUIET_THREAD, NO_GAME]),
-                "roll" if rng.random() < 0.97 else "help")
+                "help" if rng.random() < 0.02 else rng.choice(["sg", "sg", "roll", "character"] if uid == SG else COMMANDS))
     spots = []
     for mid, msg in server.messages.items():
         if msg["owner"] not in (None, uid):
@@ -460,11 +533,15 @@ def pick(server):
             for c, part in enumerate(row["components"]):
                 if not part.get("disabled"):
                     # Private panels, and newer posts, get most of the clicks. Cancel ends a panel, so it's rarer.
-                    weight = (12 if msg["owner"] else 1) * (3 if mid > server.last[bool(msg["owner"])] - 8 else 0.3)
+                    weight = (40 if msg["owner"] else 1) * (3 if mid > server.last[bool(msg["owner"])] - 8 else 0.3)
                     if part.get("label") in ("Cancel", "SG"):
                         weight *= 0.2
-                    if part.get("label") == "Roll":
+                    if part.get("label") == "Roll" and (msg["owner"] or SEED % 2):
                         weight *= 8
+                    if part.get("label") in ("End Session", "Confirm Reset"):
+                        weight *= 0.3
+                    # Buttons that haven't been pressed much go first, to reach every corner.
+                    weight /= 1 + SEEN.get(plain(part.get("label") or part.get("placeholder")), 0)
                     spots.append((weight, mid, r, c))
     if not spots:
         return ("command", uid, THREAD, "roll")
@@ -474,6 +551,10 @@ def pick(server):
     if part["type"] == 3:
         count = rng.randint(part.get("min_values", 1), min(part.get("max_values", 1), 4))
         picked = sorted(rng.sample(range(len(part["options"])), count))
+    elif part["type"] == 5:
+        picked = rng.sample([SG, ANA, BEA, CAL, STRANGER], rng.randint(part.get("min_values", 1), 1))
+    elif part["type"] == 8:
+        picked = [rng.choice([LOG, LOG, GAME])]
     return ("press", uid, mid, r, c, picked)
 
 
@@ -487,16 +568,40 @@ def build(action, server):
             return server.interaction(uid, cid, 2, {"id": "1", "name": name, "type": 1})
         case ("form", uid, typed):
             form, mid, cid = server.forms.pop(uid)
-            boxes = [{"type": 18, "id": n, "component": {"type": 4, "id": n + 50, "custom_id": box["custom_id"], "value": text}}
-                     for n, ((box, _, _), text) in enumerate(zip(inputs(form), typed))]
-            return server.interaction(uid, cid, 5, {"custom_id": form["custom_id"], "components": boxes}, mid)
+            boxes, dropped = [], {}
+            for n, ((box, _, _), value) in enumerate(zip(inputs(form), typed)):
+                part = {"type": box["type"], "id": n + 50, "custom_id": box["custom_id"]}
+                if box["type"] == 19:
+                    part["values"] = ["777"]
+                    url = f"http://{server.address}/files/{value}"
+                    dropped["777"] = {"id": "777", "filename": "sheet.yaml", "size": len(FILES[value]), "url": url,
+                                      "proxy_url": url, "content_type": "text/plain"}
+                else:
+                    part["value"] = value
+                boxes.append({"type": 18, "id": n, "component": part})
+            data = {"custom_id": form["custom_id"], "components": boxes, "resolved": {"attachments": dropped}}
+            return server.interaction(uid, cid, 5, data, mid)
         case ("press", uid, mid, r, c, picked):
             msg = server.messages[mid]
             part = msg["components"][r]["components"][c]
             data = {"custom_id": part["custom_id"], "component_type": part["type"]}
             if part["type"] == 3:
                 data["values"] = [part["options"][i]["value"] for i in picked]
+            elif part["type"] == 5:
+                member = {"roles": [], "joined_at": STAMP, "permissions": "0", "deaf": False, "mute": False, "flags": 0}
+                data["values"] = [str(i) for i in picked]
+                data["resolved"] = {"users": {str(i): user(i) for i in picked}, "members": {str(i): member for i in picked}}
+            elif part["type"] == 8:
+                data["values"] = [str(i) for i in picked]
+                data["resolved"] = {"channels": {str(i): channel(i) | {"permissions": "0"} for i in picked}}
             return server.interaction(uid, msg["channel"], 3, data, mid)
+
+
+FILES = files()
+PROBLEM = "Something went wrong. The error is in the bot's log."
+TYPED = ("Use an amount from 1 to 30.", "Use a number from 0 to 99.")
+ENDED = "This thread's session has ended."
+COMMANDS = ["roll", "character", "character", "sg"]
 
 
 def compare(what, python, rust):
@@ -534,6 +639,10 @@ async def main():
     shutil.copy(OUT / "python.db", OUT / "rust.db")
     shutil.copy(OUT / "python.db", OUT / "gateway.db")
     animation.render = lambda *a, animate="all", **k: (b"dice", "roll.png" if animate == "none" else "roll.gif")
+    first_bonus_page()
+    refresh_first(home.CharacterPanel, "_initiative", "_history")
+    refresh_first(panels.InitiativePanel, "_roll")
+    animation.render_initiative = lambda *a, **k: (b"dice", "roll.gif")
     dice._system_rng = Pattern()
 
     python, rust = PythonBot(), RustBot()
@@ -543,7 +652,6 @@ async def main():
     for b in (python, rust):
         for cid, body in posts:
             b.server.post(cid, body)
-    seen = {}
     for n in range(CLICKS):
         action = pick(python.server)
         what = action[0]
@@ -563,12 +671,15 @@ async def main():
         # Answering the click sooner is fine, since Discord only waits 3 seconds. The rest has to be in order.
         logs = [sorted(b.server.log, key=lambda line: not line.startswith("answer")) for b in (python, rust)]
         compare(f"{name}: requests", *logs)
-        for mid in python.server.messages:
+        for mid, msg in python.server.messages.items():
+            # When a session ended after a panel opened, Python has no answer and Rust explains.
+            # It also checks what was typed first.
+            if msg.get("content") in (PROBLEM, *TYPED) and rust.server.messages[mid].get("content") == ENDED:
+                msg["content"] = ENDED
             compare(f"{name}: message {mid}", look(python.server.messages[mid]), look(rust.server.messages[mid]))
         forms = [{u: form_look(f[0]) for u, f in b.server.forms.items()} for b in (python, rust)]
         compare(f"{name}: forms", *forms)
-        what = re.sub(r"\d+", "N", what)
-        seen[what] = seen.get(what, 0) + 1
+        SEEN[plain(what)] = SEEN.get(plain(what), 0) + 1
         if n % 100 == 99:
             compare(f"{name}: databases", dump(OUT / "python.db"), dump(OUT / "rust.db"))
     compare("databases", dump(OUT / "python.db"), dump(OUT / "rust.db"))
@@ -578,7 +689,8 @@ async def main():
     print(f"Seed {SEED}: {CLICKS} clicks match. {len(data['rolls'])} rolls, {len(data['votes'])} votes, "
           f"{len(python.server.messages)} messages.")
     if os.environ.get("SHOW"):
-        print(dict(sorted(seen.items(), key=lambda kv: -kv[1])))
+        print("Clicks:", json.dumps(SEEN, ensure_ascii=False))
+        print("Told:", json.dumps(sorted({m["content"] for m in rust.server.messages.values() if m["owner"] and m.get("content")})))
 
 
 if __name__ == "__main__":

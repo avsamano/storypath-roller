@@ -8,6 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use http_body_util::{BodyExt, Empty, Limited};
+use hyper::body::Bytes;
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::rt::TokioExecutor;
 use serde_json::{Value, json};
 use twilight_http::Client;
 use twilight_http::error::ErrorType;
@@ -75,6 +80,13 @@ fn is_thread(channel: &Value) -> bool {
     matches!(channel["type"].as_u64(), Some(10..=12))
 }
 
+/// A file someone gave the bot.
+#[derive(Clone, Debug, Default)]
+pub struct Upload {
+    pub url: String,
+    pub size: u64,
+}
+
 /// The parts of a click, a command, or a submitted form that the bot uses.
 #[derive(Debug, Default)]
 pub struct Press {
@@ -99,6 +111,8 @@ pub struct Press {
     pub fields: HashMap<String, String>,
     /// The text of the message the button is on.
     pub message: String,
+    /// What was dropped in a form.
+    pub upload: Option<Upload>,
     answered: AtomicBool,
 }
 
@@ -144,6 +158,11 @@ impl Press {
                     press.values = values.iter().map(text).collect();
                 }
                 read_fields(&sent["components"], &mut press.fields);
+                let files = sent["resolved"]["attachments"].as_object();
+                press.upload = files.and_then(|f| f.values().next()).map(|file| Upload {
+                    url: text(&file["url"]),
+                    size: file["size"].as_u64().unwrap_or(0),
+                });
             }
             _ => return None,
         }
@@ -183,8 +202,11 @@ fn read_fields(value: &Value, out: &mut HashMap<String, String>) {
     }
 }
 
+type Downloads = hyper_util::client::legacy::Client<HttpsConnector<HttpConnector>, Empty<Bytes>>;
+
 pub struct Discord {
     http: Client,
+    downloads: Downloads,
     /// The bot's own application ID, known once it logs in.
     app: OnceLock<u64>,
     channels: Mutex<HashMap<i64, Arc<Channel>>>,
@@ -195,6 +217,12 @@ impl Discord {
     pub fn new(token: &str, server: Option<&str>) -> Self {
         // The encryption library won't start until a provider is picked. An error here only means one already was.
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let secure = HttpsConnectorBuilder::new()
+            .with_provider_and_platform_verifier(rustls::crypto::aws_lc_rs::default_provider())
+            .expect("the system's certificates load")
+            .https_or_http()
+            .enable_http1()
+            .build();
         let mut http = Client::builder()
             .token(token.into())
             .timeout(Duration::from_secs(30));
@@ -203,6 +231,8 @@ impl Discord {
         }
         Self {
             http: http.build(),
+            downloads: hyper_util::client::legacy::Client::builder(TokioExecutor::new())
+                .build(secure),
             app: OnceLock::new(),
             channels: Mutex::default(),
         }
@@ -251,6 +281,24 @@ impl Discord {
             return Ok(Value::Null);
         }
         serde_json::from_slice(&bytes).map_err(|e| failed(&e))
+    }
+
+    /// Fetch an uploaded file, up to a size.
+    pub async fn download(&self, url: &str, limit: usize) -> Result<Bytes> {
+        let failed = |e: &dyn std::fmt::Display| Error::Discord(e.to_string());
+        let url = url.parse().map_err(|e| failed(&e))?;
+        let fetch = async {
+            let response = self.downloads.get(url).await.map_err(|e| failed(&e))?;
+            if !response.status().is_success() {
+                return Err(failed(&response.status()));
+            }
+            let body = Limited::new(response.into_body(), limit).collect().await;
+            Ok(body.map_err(|e| failed(&e))?.to_bytes())
+        };
+        let slow = Duration::from_secs(10);
+        tokio::time::timeout(slow, fetch)
+            .await
+            .map_err(|e| failed(&e))?
     }
 
     /// Check the token, and find out which application this is.

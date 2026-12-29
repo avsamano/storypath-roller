@@ -33,10 +33,11 @@ async fn main() {
     }
     app.discord.log_in().await.unwrap();
     println!("done");
+    let mut chores = bot::Chores::default();
     for line in std::io::stdin().lock().lines() {
         let data: serde_json::Value = serde_json::from_str(&line.unwrap()).unwrap();
         if data["chores"] == true {
-            bot::Chores::default().run(&app).await;
+            chores.run(&app).await;
         } else if let Some(kind) = data["event"].as_str() {
             app.discord.observe(kind, &data["data"]);
         } else {

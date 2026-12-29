@@ -120,6 +120,10 @@ jobs:
           echo "$out"
           echo "$out" | grep -q "didn't accept the bot token" || { echo "::error::The image couldn't reach Discord."; exit 1; }
 
+          echo "Leaves only the token blank:"
+          blank="$(docker inspect check --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '=$')"
+          [ "$blank" = "DISCORD_TOKEN=" ] || { echo "::error::Blank settings: $blank"; exit 1; }
+
           echo "Knows time zones:"
           [ "$(docker run --rm -e TZ=America/New_York check date +%Z | tr DS ..)" = "E.T" ] || { echo "::error::TZ didn't take effect."; exit 1; }
 

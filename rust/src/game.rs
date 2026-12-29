@@ -105,15 +105,25 @@ fn voters_for(store: &Store, session: &Session, requester: i64) -> Result<Vec<i6
 }
 
 /// A change to the Momentum pool.
-struct Changed {
-    pool: i64,
-    by: i64,
+pub struct Changed {
+    pub pool: i64,
+    pub by: i64,
     /// Its place in the log, for Undo buttons.
-    log: Option<i64>,
+    pub log: Option<i64>,
 }
 
 fn change_pool(store: &Store, session: i64, delta: i64, reason: &str) -> Result<Changed> {
-    let (pool, by) = store.change_momentum(session, delta, reason, None, true)?;
+    change_pool_by(store, session, delta, reason, None)
+}
+
+fn change_pool_by(
+    store: &Store,
+    session: i64,
+    delta: i64,
+    reason: &str,
+    user: Option<i64>,
+) -> Result<Changed> {
+    let (pool, by) = store.change_momentum(session, delta, reason, user, true)?;
     let log = if by == 0 {
         None
     } else {
@@ -122,7 +132,7 @@ fn change_pool(store: &Store, session: i64, delta: i64, reason: &str) -> Result<
     Ok(Changed { pool, by, log })
 }
 
-fn mention(channel: i64) -> String {
+pub fn mention(channel: i64) -> String {
     format!("<#{channel}>")
 }
 
@@ -141,7 +151,7 @@ impl App {
         self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn roll_dice<T>(&self, roll: impl FnOnce(&mut (dyn Faces + Send)) -> T) -> T {
+    pub fn roll_dice<T>(&self, roll: impl FnOnce(&mut (dyn Faces + Send)) -> T) -> T {
         roll(
             self.faces
                 .lock()
@@ -306,17 +316,95 @@ impl App {
         Ok(())
     }
 
+    /// Change the pool, then update the tracker and the log. `user` is who asked for it, if anyone did.
+    pub async fn add_momentum(
+        &self,
+        game: &Game,
+        session: &Session,
+        delta: i64,
+        reason: &str,
+        user: Option<i64>,
+    ) -> Result<Changed> {
+        let change = change_pool_by(&self.store(), session.id, delta, reason, user)?;
+        self.announce(game, session, &change, reason).await?;
+        Ok(change)
+    }
+
+    /// Take Momentum out of the pool and ask the other players about it.
+    pub async fn ask_to_spend(
+        &self,
+        press: &Press,
+        place: &Place,
+        amount: i64,
+        reason: &str,
+    ) -> Result<()> {
+        let Some(session) = &place.session else {
+            return sorry("This thread's session has ended.");
+        };
+        let vote = {
+            let store = self.store();
+            let pool = store.session(session.id)?.map_or(0, |s| s.momentum);
+            let limit = momentum::max_spend(pool);
+            if amount > limit {
+                return sorry(format!(
+                    "The pool has {pool}, so one spend can be at most {limit}."
+                ));
+            }
+            let pending = format!("{reason} (pending vote)");
+            store.change_momentum(session.id, -amount, &pending, Some(press.user), true)?;
+            let voters = voters_for(&store, session, press.user)?;
+            store.create_vote(
+                session,
+                &NewVote {
+                    roll_id: None,
+                    requester_id: press.user,
+                    character_id: None,
+                    amount,
+                    reason,
+                    voters: &voters,
+                    hours: place.game.vote_hours,
+                },
+            )?
+        };
+        let post = Message::text(render::vote_text(&vote)).rows(vec![vote_buttons(vote.id)]);
+        let posted = self.discord.send(place.channel, post).await?;
+        self.store()
+            .set_vote_message(vote.id, place.channel, posted)?;
+        self.update_pin(session.id).await?;
+        let text = format!("{} asked to spend {amount} Momentum: {reason}.", press.name);
+        self.record(&place.game, session.thread_id, None, &text, None)
+            .await?;
+        if vote.voters.is_empty() {
+            self.settle_vote(vote.id, true, "no other players to ask")
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Post something for everyone where the panel was opened. The names in it don't notify anyone, and the action
+    /// it's about stands even if the bot can't post there.
+    pub async fn tell_everyone(&self, place: &Place, message: Message) {
+        if let Err(e) = self.discord.send(place.channel, message.quiet()).await {
+            warn!("Couldn't post in {}: {e}", place.channel);
+        }
+    }
+
     // Rolls
 
     /// The dice animation for a roll, or None when the game has it turned off.
     async fn picture(&self, game: &Game, payload: &Payload, animate: Animate) -> Option<Picture> {
-        if !game.animate {
-            return None;
-        }
         let result = &payload.result;
         let mut scene = Scene::roll(&result.base, &result.momentum_dice, result.spec.target);
         scene.rejected = payload.is("rejected");
         scene.animate = animate;
+        self.draw(game, scene).await
+    }
+
+    /// Draw a scene, or nothing when the game has the animation turned off.
+    pub async fn draw(&self, game: &Game, scene: Scene) -> Option<Picture> {
+        if !game.animate {
+            return None;
+        }
         // Drawing takes a moment, so it gets its own thread and other clicks don't wait on it.
         let drawn = tokio::task::spawn_blocking(move || animation::render(&scene)).await;
         drawn
@@ -345,6 +433,10 @@ impl App {
         }
         let spent = {
             let store = self.store();
+            if let Some(c) = character {
+                // In a practice session, this makes the character's practice copy if they don't have one yet.
+                store.resources(c, session)?;
+            }
             let spent = facet
                 .map(|f| check_facet(&store, character, session, actor, f, &mut spec))
                 .transpose()?;
@@ -968,6 +1060,14 @@ fn open_vote(
     )?)
 }
 
+fn vote_buttons(vote: i64) -> Vec<serde_json::Value> {
+    let (yes, no) = (format!("sp:vote:{vote}:y"), format!("sp:vote:{vote}:n"));
+    vec![
+        button(yes, "Approve Momentum", Style::Success),
+        button(no, "Reject Momentum", Style::Danger),
+    ]
+}
+
 /// The buttons on a posted roll: votes on the first row, the roller's next, the SG's last. At most three a row, so
 /// they're easy to tap on a phone. They keep working after the bot restarts.
 fn roll_buttons(
@@ -977,16 +1077,7 @@ fn roll_buttons(
     reroll: bool,
     sg: bool,
 ) -> Vec<Vec<serde_json::Value>> {
-    let votes = vote.map_or(vec![], |id| {
-        vec![
-            button(
-                format!("sp:vote:{id}:y"),
-                "Approve Momentum",
-                Style::Success,
-            ),
-            button(format!("sp:vote:{id}:n"), "Reject Momentum", Style::Danger),
-        ]
-    });
+    let votes = vote.map_or(vec![], vote_buttons);
     let mut actions = Vec::new();
     if spend {
         actions.push(button(

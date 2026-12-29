@@ -71,7 +71,7 @@ pub enum Animate {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     pub data: Vec<u8>,
-    pub name: &'static str,
+    pub name: String,
 }
 
 /// One person in an initiative picture.
@@ -1066,7 +1066,7 @@ pub fn render_with(scene: &Scene, mut tumble: impl Tumble) -> Picture {
         stage.play(&mut tumble, |_| true, |frame| data = to_png(&frame));
         return Picture {
             data,
-            name: "roll.png",
+            name: "roll.png".into(),
         };
     }
     // One palette for every frame, built from a few spread across the animation, so colors don't flicker. The
@@ -1113,7 +1113,7 @@ pub fn render_with(scene: &Scene, mut tumble: impl Tumble) -> Picture {
     drop(file);
     Picture {
         data,
-        name: "roll.gif",
+        name: "roll.gif".into(),
     }
 }
 

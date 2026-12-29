@@ -11,11 +11,11 @@ use tracing::{debug, error, info, warn};
 use twilight_gateway::{CloseFrame, ConfigBuilder, Intents, Message as Packet, Shard, ShardId};
 
 use crate::db::now;
-use crate::discord::{Error, Press, Result, sorry};
+use crate::discord::{Error, Press, Result};
 use crate::game::App;
 use crate::message::Message;
 use crate::permissions::sg_mentions;
-use crate::{buttons, roll_panel};
+use crate::{buttons, character_panel, roll_panel, sg_panel};
 
 const HELP: &str = "\
 **Storypath Roller** has four commands. Each opens a private panel only you can see. Results post for everyone.\n\n\
@@ -59,7 +59,8 @@ async fn answer(app: &App, press: &Press) -> Result<()> {
     match press.command.as_str() {
         "roll" => roll_panel::open(app, press).await,
         "help" => app.discord.reply(press, Message::text(HELP)).await,
-        "character" | "sg" => sorry("This command isn't in the Rust version yet."),
+        "character" => character_panel::open(app, press).await,
+        "sg" => sg_panel::open(app, press).await,
         _ => app.discord.ignore(press).await,
     }
 }
