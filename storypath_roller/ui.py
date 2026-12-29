@@ -1000,7 +1000,7 @@ class SGRollButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:sgro
         if row is None or not is_sg(interaction.user, bot.get_channel(row["game_channel_id"])):
             raise UserError("This button is for the SG.")
         text, can_undo = sg_roll_details(row)
-        view = None
+        view = discord.utils.MISSING  # None makes discord.py raise an error after it sends the message
         if can_undo:
             view = discord.ui.View(timeout=PANEL_TIMEOUT)
             view.add_item(ConsolationUndo(self.roll_id))

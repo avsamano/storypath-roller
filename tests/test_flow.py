@@ -446,3 +446,35 @@ async def test_add_bonus_view_hides_result_from_players_on_hidden_rolls(world):
     assert "Now: Ana:" in edits[-1]["content"]
     with pytest.raises(core.UserError):
         await sg.apply(interaction(9), [], opponent=False)
+
+
+async def test_updated_roll_keeps_the_characters_picture(world):
+    """A failure updates its own post to show Consolation. The picture has to be there before and after."""
+    char = world.chars[0]
+    await world.store.update_sheet_yaml(char.id, char.sheet_yaml.replace('image: ""', "image: https://example.com/ana.png"))
+    char = await world.store.get_character(char.id)
+    ctx = await world.ctx_for(1)
+    world.set_faces([3, 5])
+    await core.post_roll(ctx, character=char, actor="Ana", spec=dice.RollSpec(label="x", pool=2))
+    post = next(m for m in world.bot.channels[THREAD].sent if m.kwargs.get("embed"))
+    assert "+1 Momentum to the pool" in post.kwargs["embed"].description
+    assert post.kwargs["embed"].thumbnail.url == "https://example.com/ana.png"
+
+
+async def test_sg_button_without_an_undo(world, monkeypatch):
+    """discord.py raises an error when it's given None in place of buttons, after the message is already sent."""
+    from storypath_roller import ui
+
+    ctx = await world.ctx_for(1)
+    world.set_faces([9, 9])
+    await core.post_roll(ctx, character=world.chars[0], actor="Ana",
+                         spec=dice.RollSpec(label="x", pool=2, difficulty_hidden=True))
+    sent = {}
+
+    async def send_message(text, **kwargs):
+        sent.update(kwargs, text=text)
+
+    monkeypatch.setattr(ui, "is_sg", lambda *a: True)
+    interaction = SimpleNamespace(client=world.bot, user=SimpleNamespace(id=9), response=SimpleNamespace(send_message=send_message))
+    await ui.SGRollButton(1)._run(interaction)
+    assert "Ana" in sent["text"] and sent.get("view") is not None
