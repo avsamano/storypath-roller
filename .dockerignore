@@ -13,3 +13,4 @@ build
 dist
 *.db
 tools
+rust

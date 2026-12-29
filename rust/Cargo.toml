@@ -1,0 +1,18 @@
+[package]
+name = "storypath-roller"
+version = "1.0.0-alpha.1"
+edition = "2024"
+description = "Discord dice bot for Trinity Continuum play-by-post games"
+repository = "https://github.com/avsamano/storypath-roller"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+name = "storypath_roller"
+
+[dependencies]
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

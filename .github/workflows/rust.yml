@@ -1,0 +1,38 @@
+name: Rust
+
+on:
+  push:
+    branches: [rust]
+  pull_request:
+    paths: ["rust/**", ".github/workflows/rust.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Record what the Python version does
+        run: |
+          pip install -q -e .
+          python rust/parity/make_cases.py
+
+      - name: Check formatting and lints
+        working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test against the Python results
+        working-directory: rust
+        run: cargo test --locked

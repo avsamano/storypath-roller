@@ -1,8 +1,8 @@
 name: Publish image
 
+# On the rust branch, a release tag publishes nothing. The Rust version gets its own tags once it can run,
+# and never touches latest.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
