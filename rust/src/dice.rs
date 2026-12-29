@@ -10,6 +10,15 @@ pub const MAX_POOL: i64 = 60;
 
 pub const DEGREES: [&str; 5] = ["Basic", "Competent", "Well Done", "Amazing", "Sublime"]; // p. 72
 
+/// The lowest face that counts as a success for each tier (p. 70).
+pub fn target_for(tier: &str) -> Option<i64> {
+    match tier {
+        "mundane" | "talent" | "psion" => Some(8),
+        "proxy" | "nova" | "aberrant" => Some(7),
+        _ => None,
+    }
+}
+
 /// One die and any rerolls it set off.
 pub type Chain = Vec<i64>;
 

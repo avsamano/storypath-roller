@@ -12,13 +12,23 @@ permissions:
 jobs:
   version:
     runs-on: ubuntu-latest
+    outputs:
+      main_release: ${{ steps.where.outputs.main_release }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history, to tell which branch a tag is on
 
       - name: Check that the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         run: python3 .github/scripts/check_version.py "$GITHUB_REF_NAME"
+
+      # Only a full release made from main may move latest and the other shared tags. Branches start with a
+      # copy of this file, so without this a release on one would replace the image people run.
+      - name: Check whether this is a full release from main
+        id: where
+        run: echo "main_release=$(bash .github/scripts/main_release.sh)" | tee -a "$GITHUB_OUTPUT"
 
   tests:
     uses: ./.github/workflows/tests.yml
@@ -53,10 +63,11 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.names.outputs.list }}
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ needs.version.outputs.main_release == 'true' }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.main_release == 'true' }}
             type=sha,prefix=sha-
 
       - name: Set up emulation for ARM builds
@@ -123,7 +134,7 @@ jobs:
           fi
 
       - name: Update the Docker Hub description
-        if: env.DOCKERHUB_USERNAME != '' && startsWith(github.ref, 'refs/tags/v')
+        if: env.DOCKERHUB_USERNAME != '' && needs.version.outputs.main_release == 'true'
         uses: peter-evans/dockerhub-description@v5
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}

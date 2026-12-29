@@ -12,7 +12,12 @@ name = "storypath_roller"
 
 [dependencies]
 getrandom = "0.3"
+regex-lite = "0.1.9"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+saphyr-parser = "0.5.0"
 serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
 serde_json = "1"
+
+# The comparisons with Python cover thousands of cases, so run them with some speed.
+[profile.dev]
+opt-level = 1
