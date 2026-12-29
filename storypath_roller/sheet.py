@@ -218,16 +218,27 @@ def parse(text: str) -> Sheet:
         mark = getattr(exc, "problem_mark", None)
         where = f" near line {mark.line + 1}" if mark else ""
         raise SheetError([f"The file isn't valid YAML{where}. Check the indentation and quotes."]) from exc
+    except (ValueError, RecursionError) as exc:  # an impossible date, or brackets nested too deep
+        raise SheetError(["The file isn't valid YAML. Check the dates, indentation, and quotes."]) from exc
     if not isinstance(data, dict):
         raise SheetError(["The file doesn't look like a character template."])
     return from_dict(data)
+
+
+def _fields(data: dict, section: str, problems: list[str], example: str = "one per line") -> dict:
+    """A section of named fields. Anything else there is a problem the player can fix."""
+    value = data.get(section) or {}
+    if isinstance(value, dict):
+        return value
+    problems.append(f"{section} should have named fields, {example}.")
+    return {}
 
 
 def from_dict(data: dict) -> Sheet:
     problems: list[str] = []
     warnings: list[str] = []
 
-    char = data.get("character") or {}
+    char = _fields(data, "character", problems, "like name: and tier:")
     name = str(char.get("name") or "").strip()
     if not name:
         problems.append("character.name is empty.")
@@ -239,7 +250,7 @@ def from_dict(data: dict) -> Sheet:
     elif tier != "talent":
         warnings.append(f"Tier {tier.title()} sets the target number, but powers for that tier aren't supported yet.")
 
-    raw_attrs = {norm(k): v for k, v in (data.get("attributes") or {}).items()}
+    raw_attrs = {norm(k): v for k, v in _fields(data, "attributes", problems).items()}
     attributes = {}
     for key in ATTRIBUTES:
         attributes[key] = _int(raw_attrs.get(key), f"attributes.{key}", problems, 1, 5)
@@ -247,7 +258,7 @@ def from_dict(data: dict) -> Sheet:
         if key not in ATTRIBUTES:
             problems.append(f"attributes.{key} isn't a Trinity Continuum Attribute.")
 
-    raw_skills = {norm(k): v for k, v in (data.get("skills") or {}).items()}
+    raw_skills = {norm(k): v for k, v in _fields(data, "skills", problems).items()}
     skills = {}
     for key in SKILLS:
         skills[key] = _int(raw_skills.get(key), f"skills.{key}", problems, 0, 5)
@@ -328,7 +339,7 @@ def from_dict(data: dict) -> Sheet:
             problems.append(f"Two bonuses are both called {b.name}. Give them different names.")
         seen.add(key)
 
-    raw_facets = data.get("facets") or {}
+    raw_facets = _fields(data, "facets", problems)
     facets = {}
     for key in FACETS:
         value = raw_facets.get(key)
@@ -450,24 +461,51 @@ def _round_trip():
     return y
 
 
+def _as_text(value: str) -> str:
+    """Quote text that would read back as something else, like no, yes, or a date."""
+    from ruamel.yaml.scalarstring import DoubleQuotedScalarString
+
+    try:
+        same = yaml.safe_load(value) == value
+    except (yaml.YAMLError, ValueError):
+        same = True  # the editor quotes these by itself
+    return value if same else DoubleQuotedScalarString(value)
+
+
 def _edit_setups(text: str, change) -> tuple[str, "Sheet"]:
+    """Change the sheet's setups. change gets them as a list of (name, entry)."""
     import io
 
     from ruamel.yaml.comments import CommentedSeq
+    from ruamel.yaml.constructor import DuplicateKeyError
+    from ruamel.yaml.error import YAMLError
 
     y = _round_trip()
-    data = y.load(text)
+    try:
+        data = y.load(text)
+    except DuplicateKeyError as exc:
+        # Saving would keep the first one, but the sheet uses the last, so the player has to pick.
+        key = str(exc.problem).split('"')[1] if '"' in str(exc.problem) else "a field"
+        line = f" on line {exc.problem_mark.line + 1}" if exc.problem_mark else ""
+        raise SheetError([f"The sheet lists {key} twice, the second time{line}. Download the sheet, remove one of "
+                          "them, and use Replace Sheet. Then try again."]) from exc
+    except YAMLError as exc:
+        raise SheetError(["The bot can't edit this sheet's file. Download it, add the setup under quick_rolls, "
+                          "and use Replace Sheet."]) from exc
     if not isinstance(data, dict):
         raise SheetError(["The sheet doesn't look like a character template."])
     current = data.get("quick_rolls")
-    setups = CommentedSeq()
-    for item in current if isinstance(current, list) else []:
-        # Drop the template's blank example entry.
-        if isinstance(item, dict) and not str(item.get("name") or "").strip():
+    # The editor reads a few names differently from the rest of the bot, like 1:30, so take the names from there.
+    raw = yaml.safe_load(text).get("quick_rolls")
+    setups = []
+    for item, read in zip(current, raw) if isinstance(current, list) else []:
+        name = read.get("name") if isinstance(read, dict) else None
+        # Drop the template's blank example entry. A setup named no reads as false but isn't blank.
+        if isinstance(read, dict) and name is not False and not str(name or "").strip():
             continue
-        setups.append(item)
+        setups.append((norm(str(name)), item))
     change(setups)
-    data["quick_rolls"] = setups
+    data["quick_rolls"] = CommentedSeq(item for _, item in setups)
     out = io.StringIO()
     y.dump(data, out)
     new_text = _blank_line_after(out.getvalue(), "quick_rolls:")
@@ -506,27 +544,27 @@ def save_setup(text: str, sheet: "Sheet", name: str, attribute: str, skill: str,
     else:
         skill_text = display(skill)
     entry = CommentedMap()
-    entry["name"] = name
+    entry["name"] = _as_text(name)
     entry["attribute"] = display(attribute)
-    entry["skill"] = skill_text
+    entry["skill"] = _as_text(skill_text)
     if bonuses:
-        names = CommentedSeq(bonuses)
+        names = CommentedSeq(_as_text(b) for b in bonuses)
         names.fa.set_flow_style()
         entry["bonuses"] = names
     if note.strip():
-        entry["note"] = note.strip()
+        entry["note"] = _as_text(note.strip())
     replaced = False
 
     def change(setups):
         nonlocal replaced
-        for i, item in enumerate(setups):
-            if isinstance(item, dict) and norm(item.get("name")) == norm(name):
-                setups[i] = entry
+        for i, (have, _) in enumerate(setups):
+            if have == norm(name):
+                setups[i] = (have, entry)
                 replaced = True
                 return
         if len(setups) >= MAX_SETUPS:
             raise SheetError([f"A sheet can hold {MAX_SETUPS} saved roll setups. Remove one first."])
-        setups.append(entry)
+        setups.append((norm(name), entry))
 
     new_text, new_sheet = _edit_setups(text, change)
     return new_text, new_sheet, replaced
@@ -537,8 +575,6 @@ def remove_setups(text: str, names: list[str]) -> tuple[str, "Sheet"]:
     gone = {norm(n) for n in names}
 
     def change(setups):
-        keep = [item for item in setups if not (isinstance(item, dict) and norm(item.get("name")) in gone)]
-        setups.clear()
-        setups.extend(keep)
+        setups[:] = [(name, item) for name, item in setups if name not in gone]
 
     return _edit_setups(text, change)
