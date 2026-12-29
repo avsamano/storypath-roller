@@ -554,6 +554,7 @@ class InitiativePanel(Panel):
         npcs = [c for c in self.npcs if c.id in self.npc_ids]
         if not self.cast and not npcs and not self.one_offs:
             raise UserError("Nobody to roll for. Add NPCs, or start a session with a cast.")
+        self.ctx = await context(interaction)  # the animation may have been turned on or off
         text, drawn, dice_lines = roll_initiative(self.cast, npcs, self.one_offs)
         await interaction.response.edit_message(content="Rolling initiative…", embed=None, view=None)
         file = await initiative_file(self.ctx.game, drawn)

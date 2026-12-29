@@ -293,6 +293,8 @@ class QuickSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         s = self.panel.state
         q = self.panel.sheet.quick_rolls[int(self.values[0])]
+        if s.skill != q.skill:
+            s.bonus_page = 0  # other bonuses apply now
         s.quick, s.attribute, s.skill = self.values[0], q.attribute, q.skill
         s.bonuses = [b.name for b in (self.panel.sheet.bonus(n) for n in q.bonuses) if b and b.fits(q.skill)]
         if q.note and not s.note:
@@ -331,6 +333,8 @@ class SkillSelect(discord.ui.Select):
         self.panel = panel
 
     async def callback(self, interaction: discord.Interaction):
+        if self.panel.state.skill != self.values[0]:
+            self.panel.state.bonus_page = 0  # other bonuses apply now
         self.panel.state.skill = self.values[0]
         self.panel.state.quick = None
         await self.panel.refresh(interaction)

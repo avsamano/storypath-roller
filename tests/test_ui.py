@@ -306,3 +306,18 @@ async def test_save_roll_setup_saves_to_the_sheet():
     assert panel.sheet.quick_rolls[int(panel.state.quick)].name == "Search the scene"
     assert edits[0]["embed"].description.startswith("✓ Saved roll setup: Search the scene.")
     assert panel.saved_note is None  # shown once
+
+
+async def test_new_skill_starts_at_the_first_page_of_bonuses(monkeypatch):
+    from storypath_roller import ui
+
+    async def refresh(interaction):
+        pass
+
+    for select, value in ((ui.SkillSelect, "persuasion"), (ui.QuickSelect, "0")):
+        panel = make_panel(skill="aim", bonus_page=1)
+        monkeypatch.setattr(panel, "refresh", refresh)
+        menu = select(panel, 0)
+        monkeypatch.setattr(select, "values", property(lambda self, value=value: [value]))
+        await menu.callback(None)
+        assert panel.state.skill != "aim" and panel.state.bonus_page == 0
