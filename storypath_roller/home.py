@@ -18,7 +18,7 @@ from .core import (
     Ctx, UserError, add_momentum, context, describe_resources, injury_penalty, record, settle_vote, trait_label,
     update_pin,
 )
-from .db import STATUSES, Character, Resources
+from .db import STATUSES, Character, Resources, Session
 from .dice import RollResult
 from .panels import (
     Button, Panel, SpendPanel, TextModal, _select, initiative, open_initiative_panel, open_request_panel,
@@ -292,12 +292,16 @@ class CharacterPanel(Panel):
         self.note = note
         await self.reload(interaction)
 
-    async def reload(self, interaction):
+    async def freshen(self, interaction) -> None:
+        """Read the game, session, and character again. They may have changed since this panel was last shown."""
         ctx = await context(interaction)
         self.ctx = ctx
         if self.char is not None:
             self.char = await ctx.store.get_character(self.char.id)
             self.res = await ctx.store.resources(self.char, ctx.session)
+
+    async def reload(self, interaction):
+        await self.freshen(interaction)
         self.rebuild()
         await show_screen(interaction, self)
 
@@ -309,6 +313,7 @@ class CharacterPanel(Panel):
     def act(self, action, done_screen: str | None = None):
         """Run an action that returns a note, then show the panel again with that note."""
         async def run(interaction):
+            await self.freshen(interaction)
             note = await action(interaction)
             await self.go(interaction, done_screen or self.screen, note)
         return run
@@ -532,6 +537,7 @@ class CharacterPanel(Panel):
             done))
 
     async def _download(self, interaction):
+        await self.freshen(interaction)
         file = discord.File(io.BytesIO(self.char.sheet_yaml.encode()), filename=norm(self.char.name) + ".yaml")
         await interaction.response.send_message(
             f"{self.char.name}'s current sheet. Edit it and upload it with Replace Sheet.", file=file, ephemeral=True)
@@ -590,6 +596,7 @@ class CharacterPanel(Panel):
         await self.go(interaction, "home", "Sheet replaced.")
 
     async def _initiative(self, interaction):
+        await self.freshen(interaction)
         ticks, pool, detail, chains = initiative(self.char.sheet)
         await interaction.response.edit_message(content="Rolling initiative…", embed=None, view=None)
         file = None
@@ -604,6 +611,7 @@ class CharacterPanel(Panel):
         await self.go(interaction, self.screen, f"Initiative {ticks}.")
 
     async def _history(self, interaction):
+        await self.freshen(interaction)
         rows = await self.ctx.store.roll_history(self.char.id, True, 10)
         lines = []
         for r in rows:
@@ -656,6 +664,13 @@ async def open_character(interaction: discord.Interaction) -> None:
 
 
 # /sg
+
+def running(ctx: Ctx) -> Session:
+    """The thread's session, for buttons that need one. It may have ended since the panel was shown."""
+    if ctx.session is None:
+        raise UserError("This thread's session has ended.")
+    return ctx.session
+
 
 class SGPanel(Panel):
     def __init__(self, ctx: Ctx | None, campaign, sg: bool, interaction: discord.Interaction):
@@ -875,9 +890,10 @@ class SGPanel(Panel):
         async def done(inter, values):
             async def run(i):
                 ctx = await context(i)
+                session = running(ctx)
                 gained = []
-                for c in await ctx.store.cast(ctx.session):
-                    res = await ctx.store.resources(c, ctx.session)
+                for c in await ctx.store.cast(session):
+                    res = await ctx.store.resources(c, session)
                     if res.inspiration < c.sheet.inspiration:
                         res.inspiration += 1
                         await ctx.store.save_resources(res)
@@ -908,8 +924,9 @@ class SGPanel(Panel):
                 async def run(i):
                     ctx = await context(i)
                     ids = [int(v) for v in sel.values]
-                    await ctx.store.set_cast(ctx.session.id, ids)
-                    session = await ctx.store.get_session(ctx.session.id)
+                    session = running(ctx)
+                    await ctx.store.set_cast(session.id, ids)
+                    session = await ctx.store.get_session(session.id)
                     await update_pin(ctx.bot, session)
                     names = ", ".join(c.sheet.roll_name for c in await ctx.store.cast(session)) or "nobody"
                     cap = M.cap(await ctx.store.counted_players(session))
@@ -933,7 +950,7 @@ class SGPanel(Panel):
 
         ctx = await context(interaction)
         store = ctx.store
-        session = await store.get_session(ctx.session.id)
+        session = await store.get_session(running(ctx).id)
         snap = await store.snapshot(session)
         start = M.starting_pool(await store.counted_players(session))
         await store.set_momentum(session, start, "session reset", ctx.user.id)
@@ -958,7 +975,7 @@ class SGPanel(Panel):
         from .ui import ArchiveButton
 
         ctx = await context(interaction)
-        session = ctx.session
+        session = running(ctx)
         for vote in await ctx.store.open_votes(session.id):
             await settle_vote(ctx.bot, vote.id, "passed", note="session ended, silence counts as yes")
         await ctx.store.end_session(session.id)
@@ -1007,7 +1024,7 @@ class SGPanel(Panel):
 
             async def run(i):
                 ctx = await context(i)
-                new, _ = await add_momentum(ctx.bot, ctx.game, ctx.session, sign * int(amount),
+                new, _ = await add_momentum(ctx.bot, ctx.game, running(ctx), sign * int(amount),
                                             values["reason"] or "SG", ctx.user.id)
                 return f"Momentum is now {new}."
             await self.act(run)(inter)
@@ -1022,8 +1039,9 @@ class SGPanel(Panel):
 
             async def run(i):
                 ctx = await context(i)
-                await ctx.store.set_momentum(ctx.session, int(value), "set by SG", ctx.user.id)
-                await update_pin(ctx.bot, ctx.session)
+                session = running(ctx)
+                await ctx.store.set_momentum(session, int(value), "set by SG", ctx.user.id)
+                await update_pin(ctx.bot, session)
                 await record(ctx, ctx.game, f"{ctx.user.display_name} set Momentum to {value}.")
                 return f"Momentum set to {value}."
             await self.act(run)(inter)
@@ -1032,21 +1050,23 @@ class SGPanel(Panel):
 
     async def _momentum_reset(self, interaction) -> str:
         ctx = await context(interaction)
-        start = M.starting_pool(await ctx.store.counted_players(ctx.session))
-        await ctx.store.set_momentum(ctx.session, start, "reset by SG", ctx.user.id)
-        await update_pin(ctx.bot, ctx.session)
+        session = running(ctx)
+        start = M.starting_pool(await ctx.store.counted_players(session))
+        await ctx.store.set_momentum(session, start, "reset by SG", ctx.user.id)
+        await update_pin(ctx.bot, session)
         await record(ctx, ctx.game, f"{ctx.user.display_name} reset Momentum to {start}.")
         return f"Momentum reset to {start}."
 
     async def _momentum_undo(self, interaction) -> str:
         ctx = await context(interaction)
-        row = await ctx.store.last_log(ctx.session.id)
+        session = running(ctx)
+        row = await ctx.store.last_log(session.id)
         if row is None:
             raise UserError("Nothing to undo.")
-        await ctx.store.change_momentum(ctx.session, -row["delta"], f"undo: {row['reason']}", ctx.user.id,
+        await ctx.store.change_momentum(session, -row["delta"], f"undo: {row['reason']}", ctx.user.id,
                                         cap_applies=False)
         await ctx.store.mark_log_undone(row["id"])
-        await update_pin(ctx.bot, ctx.session)
+        await update_pin(ctx.bot, session)
         await record(ctx, ctx.game, f"{ctx.user.display_name} undid a Momentum change: {row['reason']} ({row['delta']:+d}).")
         return f"Undid: {row['reason']} ({row['delta']:+d})."
 
@@ -1257,7 +1277,7 @@ class SGPanel(Panel):
     async def prepare(self, interaction, screen: str) -> None:
         ctx = await context(interaction)
         if screen == "reset":
-            session = ctx.session
+            session = running(ctx)
             start = M.starting_pool(await ctx.store.counted_players(session))
             lines = ["This puts things back to the start of a session:", f"Momentum {session.momentum} → {start}"]
             for c in await ctx.store.cast(session):
@@ -1267,7 +1287,7 @@ class SGPanel(Panel):
             lines.append("Injuries stay as they are. The post gets an Undo button.")
             self.reset_lines = lines
         elif screen == "end":
-            votes = await ctx.store.open_votes(ctx.session.id)
+            votes = await ctx.store.open_votes(running(ctx).id)
             lines = ["End this session? Rolls in this thread will no longer change Momentum or characters."]
             if votes:
                 lines.append("These open votes will pass, since unanswered voters count as yes. Veto any first if you need to:")

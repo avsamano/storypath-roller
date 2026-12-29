@@ -478,3 +478,108 @@ async def test_sg_button_without_an_undo(world, monkeypatch):
     interaction = SimpleNamespace(client=world.bot, user=SimpleNamespace(id=9), response=SimpleNamespace(send_message=send_message))
     await ui.SGRollButton(1)._run(interaction)
     assert "Ana" in sent["text"] and sent.get("view") is not None
+
+
+class PanelClick:
+    """A click on a private panel. Remembers what was shown or said back."""
+
+    def __init__(self, world, user=9):
+        self.client, self.channel = world.bot, world.bot.channels[THREAD]
+        self.user = SimpleNamespace(id=user, display_name="Storm", mention=f"<@{user}>")
+        self.guild = SimpleNamespace(id=1)
+        self.shown, self.said, self.form = [], [], None
+        self.response = SimpleNamespace(is_done=lambda: bool(self.shown), edit_message=self._show,
+                                        send_message=self._say, send_modal=self._ask)
+
+    async def _show(self, **kwargs):
+        self.shown.append(kwargs)
+
+    async def _say(self, text, **kwargs):
+        self.said.append((text, kwargs))
+
+    async def _ask(self, form):
+        self.form = form
+
+    edit_original_response = _show
+
+
+@pytest.fixture
+def fresh(world, monkeypatch):
+    """Makes panels see the game as it is now, the way a real click does."""
+    from storypath_roller import home, panels
+
+    async def context(interaction):
+        game = await world.store.get_game(GAME)
+        session = await world.store.active_session(THREAD)
+        return core.Ctx(world.bot, world.store, game, SimpleNamespace(id=GAME), world.bot.channels[THREAD], session,
+                        interaction.user, True)
+
+    monkeypatch.setattr(home, "context", context)
+    monkeypatch.setattr(panels, "context", context)
+    return context
+
+
+async def character_panel(world, fresh):
+    from storypath_roller import home
+
+    ctx = await fresh(PanelClick(world))
+    char = await world.store.get_character(world.chars[0].id)
+    return home.CharacterPanel(ctx, [char], char, await world.store.resources(char, ctx.session), sg_mode=True)
+
+
+async def test_setting_inspiration_keeps_new_injuries(world, fresh):
+    from storypath_roller import home
+
+    await world.ctx_for(1)
+    panel = await character_panel(world, fresh)
+    # The character gets hurt from another panel while this one is open.
+    await home.take_injury(PanelClick(world, 1), await fresh(PanelClick(world, 1)), world.chars[0], "injured")
+    click = PanelClick(world)
+    await panel._set_inspiration(click)
+    await click.form.done(PanelClick(world), {"value": "1"})
+    char = await world.store.get_character(world.chars[0].id)
+    assert (char.inspiration, char.injuries) == (1, ["injured"])
+
+
+async def test_open_panels_notice_changes(world, fresh, monkeypatch):
+    from storypath_roller import home, panels
+
+    ctx = await world.ctx_for(1)
+    panel = await character_panel(world, fresh)
+    rolling = panels.InitiativePanel(ctx, [world.chars[0]], [])
+    drawn = []
+
+    async def draw(game, dice):
+        drawn.append(game.animate)
+
+    monkeypatch.setattr(panels, "initiative_file", draw)
+    await world.store.set_animate(GAME, False)
+    await world.store.set_sg_log(GAME, None)
+    await world.store.end_session(ctx.session.id)
+    world.set_faces([2] * 20)
+    await rolling._roll(PanelClick(world))
+    assert drawn == [False]
+    # Taken Out only adds Momentum in a session that's still going, and the log is off now.
+    before, logged = (await world.store.get_session(ctx.session.id)).momentum, len(world.bot.channels[LOG].sent)
+    await panel.act(lambda i: home.take_injury(i, panel.ctx, panel.char, "taken_out"))(PanelClick(world))
+    assert (await world.store.get_session(ctx.session.id)).momentum == before
+    assert len(world.bot.channels[LOG].sent) == logged
+
+
+async def test_sg_buttons_explain_an_ended_session(world, fresh):
+    from storypath_roller import home
+
+    ctx = await world.ctx_for(1)
+    panel = home.SGPanel(await fresh(PanelClick(world)), SimpleNamespace(id=GAME, mention="#c"), True, None)
+    await world.store.end_session(ctx.session.id)
+    scene, change, value = PanelClick(world), PanelClick(world), PanelClick(world)
+    await panel._scene(scene)
+    await panel._momentum_modal(change, 1)
+    await panel._momentum_set(value)
+    for action in (panel._reset, panel._end, panel._momentum_reset, panel._momentum_undo,
+                   lambda i: panel.prepare(i, "reset"), lambda i: panel.prepare(i, "end"),
+                   lambda i: scene.form.done(i, {"title": ""}),
+                   lambda i: change.form.done(i, {"amount": "1", "reason": ""}),
+                   lambda i: value.form.done(i, {"value": "3"})):
+        with pytest.raises(core.UserError, match="session has ended"):
+            await action(PanelClick(world))
