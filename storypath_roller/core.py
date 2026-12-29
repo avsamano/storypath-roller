@@ -392,6 +392,9 @@ async def refresh_roll_message(bot: "RollerBot", roll_id: int, redraw: str | Non
     practice = bool(row["practice"])
     footer = await momentum_status(store, session)
     plain, embed = render.roll_message(row["actor"], payload, practice=practice, momentum_footer=footer)
+    char = await store.get_character(row["character_id"]) if row["character_id"] else None
+    if char and char.sheet.image:
+        embed.set_thumbnail(url=char.sheet.image)
     vote = await store.vote_for_roll(roll_id)
     status = payload.get("momentum_status")
     view = roll_view(
