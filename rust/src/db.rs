@@ -395,7 +395,7 @@ impl Store {
 
     /// Bring a database made by an older version up to date.
     fn migrate(&self) -> Result<()> {
-        for (table, column, kind) in ADDED_COLUMNS {
+        for &(table, column, kind) in ADDED_COLUMNS {
             if !self.db.column_exists(None, table, column)? {
                 self.db
                     .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
