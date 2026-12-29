@@ -28,6 +28,7 @@ jobs:
           python rust/parity/make_cases.py
           python rust/parity/make_sheets.py
           python rust/parity/make_games.py
+          python rust/parity/make_frames.py
 
       - name: Check formatting and lints
         working-directory: rust

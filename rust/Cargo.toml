@@ -11,7 +11,10 @@ publish = false
 name = "storypath_roller"
 
 [dependencies]
+ab_glyph = "0.2.33"
 getrandom = "0.3"
+gif = "0.14.2"
+png = "0.18.1"
 regex-lite = "0.1.9"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 saphyr-parser = "0.5.0"
