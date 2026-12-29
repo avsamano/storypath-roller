@@ -28,7 +28,7 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 LABEL org.opencontainers.image.title="Storypath Roller" \
       org.opencontainers.image.description="Discord dice bot for Trinity Continuum play-by-post games" \
       org.opencontainers.image.source="https://github.com/avsamano/storypath-roller" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 
 # The settings a person fills in when creating the container.
 ENV DISCORD_TOKEN="" \

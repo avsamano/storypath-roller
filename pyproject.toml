@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "storypath-roller"
-version = "0.4.1"
+version = "0.4.2"
 description = "Discord dice bot for Trinity Continuum play-by-post games"
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "AGPL-3.0-only" }
 requires-python = ">=3.11"
 dependencies = [
     "discord.py>=2.7,<3",
