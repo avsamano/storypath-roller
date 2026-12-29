@@ -27,6 +27,7 @@ class RollerBot(commands.Bot):
         self.dev_guild_id = dev_guild_id
         self.tree.on_error = self.on_app_command_error
         self._last_away_check: str | None = None
+        self._last_problem: str | None = None
 
     async def setup_hook(self) -> None:
         await self.store.open()
@@ -97,8 +98,12 @@ class RollerBot(commands.Bot):
                     if game:
                         await self._away_reminder(game, char)
                     await self.store.clear_away_reminder(char.id)
-        except Exception:
-            log.exception("Housekeeping failed")
+            self._last_problem = None
+        except Exception as error:
+            # This runs every five minutes, so a lasting problem is logged once, not each time.
+            if repr(error) != self._last_problem:
+                self._last_problem = repr(error)
+                log.exception("Housekeeping failed. It won't log the same error again until something changes")
 
     async def _away_reminder(self, game, char) -> None:
         text = (f"{char.name} was due back today ({char.away_until}). "

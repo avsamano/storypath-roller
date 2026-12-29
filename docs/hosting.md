@@ -79,6 +79,7 @@ docker run -d --name storypath-roller --restart unless-stopped \
   -e DISCORD_TOKEN=your-token-here \
   -e TZ=America/New_York \
   -v /path/to/storypath-data:/data \
+  --log-opt max-size=10m --log-opt max-file=3 \
   avsamano/storypath-roller:latest
 ```
 
@@ -113,6 +114,18 @@ Pull the newest image and recreate the container, keeping the same `/data` folde
 - The database is a single file, `storypath.db`, in the folder you mapped to `/data`. It holds every sheet, tracker, and roll history.
 - Back up that file regularly. Copying it while the bot is stopped is safest.
 - The container's log shows any errors. With Compose, run `docker compose logs -f`.
+
+## Storage
+
+| What's stored | Where | Limit |
+| --- | --- | --- |
+| Characters, sheets, sessions, rolls, votes, and roll requests | The database | None. This is your game's record, and it grows only when someone plays |
+| The event log in `/sg` Settings | The database | The newest 1,000 entries per game |
+| Momentum changes, kept for the Undo buttons | The database | The newest 500 per session |
+| Saved points for undoing a session reset | The database | The newest 20 per session |
+| The container's log | Docker | 30 MB with the Compose file or command above |
+
+Docker keeps a container's log with no limit unless you set one. If you use a Docker app, look for its log options when you create the container, and set `max-size` to `10m` and `max-file` to `3`. The bot saves no other files. It makes dice pictures in memory and sends them straight to Discord.
 
 ## Moving to a New Host
 

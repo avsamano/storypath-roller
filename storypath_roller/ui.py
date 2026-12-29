@@ -1074,7 +1074,9 @@ class SGNoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:sgno
     async def _run(self, interaction: discord.Interaction):
         bot = interaction.client
         row = await bot.store.get_event(self.event_id)
-        if row is None or not is_sg(interaction.user, bot.get_channel(row["game_channel_id"])):
+        if row is None:
+            raise UserError("This note is too old, so the bot no longer has it.")
+        if not is_sg(interaction.user, bot.get_channel(row["game_channel_id"])):
             raise UserError("This button is for the SG.")
         await interaction.response.send_message(row["text"], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
@@ -1095,7 +1097,7 @@ class UndoLogButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sp:und
         bot = interaction.client
         row = await bot.store.get_log(self.log_id)
         if row is None or row["undone"]:
-            raise UserError("That change was already undone.")
+            raise UserError("That change was already undone, or it's too old to undo.")
         session = await bot.store.get_session(row["session_id"])
         if not is_sg(interaction.user, bot.get_channel(session.game_channel_id)):
             raise UserError("Only the SG can undo Momentum changes.")
@@ -1123,7 +1125,9 @@ class SnapshotUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"s
     async def _run(self, interaction: discord.Interaction):
         bot = interaction.client
         row = await bot.store._one("SELECT session_id FROM snapshots WHERE id=?", (self.snap_id,))
-        session = await bot.store.get_session(row["session_id"]) if row else None
+        if row is None:
+            raise UserError("That reset is too old to undo.")
+        session = await bot.store.get_session(row["session_id"])
         if session is None or not is_sg(interaction.user, bot.get_channel(session.game_channel_id)):
             raise UserError("Only the SG can undo a reset.")
         restored = await bot.store.restore_snapshot(self.snap_id)
