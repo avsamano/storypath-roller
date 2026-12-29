@@ -110,68 +110,64 @@ def show(sheet):
     }
 
 
-def names_are_text(text):
-    """Python rewrites setups with a library that reads names like 1e3, 1:30, and no differently from the one that
-    loads the sheet, so it can lose or fail to find them. The Rust tests cover those names on their own."""
-    try:
-        setups = S._round_trip().load(text).get("quick_rolls") or []
-        return all(isinstance(item.get("name") or "", str) for data in (setups, S.parse(text).raw.get("quick_rolls") or [])
-                   for item in data if isinstance(item, dict))
-    except Exception:
-        return True
-
-
 def attempt(run):
     try:
         return {"ok": run()}
     except S.SheetError as error:
         return {"problems": error.problems}
-    except Exception as error:  # the Python version has no answer for these
-        return {"crash": repr(error)}
 
 
 POOLS = ["Presence + Persuasion", "7", "The Fixer + Manipulation", "Close Combat, Might, 2", "aim+-3", "Charisma", "", " + ",
          "path:the fixer + cunning", "0", "street-kid", "close-combat"]
-# "yes" and "no" are left out: Python reads a setup saved with one of those names back as true or false.
-NAMES = ["Search the scene", "pick A LOCK", "Interview", "shoot", "Q: what?", "Tío's # plan", "12", " ", "- dash", "a, b", "“q”"]
+NAMES = ["Search the scene", "pick A LOCK", "Interview", "shoot", "Q: what?", "Tío's # plan", "12", "no", "yes", "1:30", " ", "- dash", "a, b", "“q”"]
 
-def repeats_anchor(text):
-    """PyYAML refuses a file that names one anchor twice, though YAML allows it. The Rust version allows it too."""
+
+def rust_is_kinder(text):
+    """YAML allows naming one anchor twice, and a date like 2026-02-31 is only text to the Rust version. Python refuses
+    both, so those files can't be compared."""
     try:
         S.yaml.safe_load(text)
     except S.yaml.YAMLError as error:
         return "duplicate anchor" in str(error)
-    except Exception:
-        pass
+    except (ValueError, RecursionError):
+        return True
     return False
+
+
+def repeats_key(result):
+    """Python won't change a setup on a sheet that lists a key twice. The Rust version can."""
+    return any(" twice, the second time" in problem for problem in result.get("problems", []))
 
 
 cases = []
 while len(cases) < (int(sys.argv[2]) if len(sys.argv) > 2 else 2_000):
     text = mangle(rng.choice(BASES))
-    if repeats_anchor(text):
+    if rust_is_kinder(text):
         continue
     case = {"text": text, "sheet": attempt(lambda: show(S.parse(text)))}
     if "ok" in case["sheet"]:
         sheet = S.parse(text)
         case["pools"] = [[p, attempt(lambda: S.parse_pool(p, sheet))] for p in rng.sample(POOLS, 3)]
     # Saving is slow in Python, so only some sheets try it.
-    if "ok" in case["sheet"] and rng.random() < 0.4 and names_are_text(text):
+    if "ok" in case["sheet"] and rng.random() < 0.4:
         bonuses = rng.sample([b.name for b in sheet.bonuses], k=min(len(sheet.bonuses), rng.randint(0, 2)))
         skill = rng.choice(["aim", "close_combat", "path:the_fixer", "path:gone"])
         args = [rng.choice(NAMES), rng.choice(["cunning", "might"]), skill, bonuses, rng.choice(["", "hi", "Look: twice # ok", "two\nlines"])]
-        case["save"] = {"args": args}
 
         def save():
             _, new, replaced = S.save_setup(text, sheet, *args)
             return [show(new), replaced]
-        case["save"]["result"] = attempt(save)
+        saved = attempt(save)
+        if not repeats_key(saved):
+            case["save"] = {"args": args, "result": saved}
         gone = rng.sample([q.name for q in sheet.quick_rolls], k=min(len(sheet.quick_rolls), rng.randint(0, 4)))
-        case["remove"] = {"names": gone, "result": attempt(lambda: show(S.remove_setups(text, gone)[1]))}
+        removed = attempt(lambda: show(S.remove_setups(text, gone)[1]))
+        if not repeats_key(removed):
+            case["remove"] = {"names": gone, "result": removed}
     cases.append(case)
 
 out = Path("rust/target/parity")
 out.mkdir(parents=True, exist_ok=True)
 (out / "sheets.json").write_text(json.dumps(cases))
 count = lambda key: sum(key in c["sheet"] for c in cases)  # noqa: E731
-print(f"{len(cases)} sheets recorded: {count('ok')} load, {count('problems')} have problems, {count('crash')} crash Python")
+print(f"{len(cases)} sheets recorded: {count('ok')} load, {count('problems')} have problems")

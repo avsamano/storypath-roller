@@ -17,6 +17,14 @@ const SCHEMA: &str = include_str!("schema.sql");
 /// Columns added since the first version, which an older database won't have: table, column, and type.
 const ADDED_COLUMNS: &[(&str, &str, &str)] = &[("games", "animate", "INTEGER NOT NULL DEFAULT 1")];
 
+// The most the bot keeps of the records it makes on its own, so they never grow without end.
+/// Per game: the log in /sg Settings.
+pub const KEEP_EVENTS: i64 = 1_000;
+/// Per session: Momentum changes, for the Undo buttons.
+pub const KEEP_MOMENTUM: i64 = 500;
+/// Per session: for undoing a reset.
+pub const KEEP_SNAPSHOTS: i64 = 20;
+
 pub const STATUSES: [&str; 5] = ["active", "away", "retired", "npc", "dead"];
 
 #[derive(Debug)]
@@ -501,10 +509,24 @@ impl Store {
         channel: Option<i64>,
         character: Option<i64>,
     ) -> Result<i64> {
-        self.run(
-            "INSERT INTO events(game_channel_id, channel_id, character_id, text, created_at) VALUES (?,?,?,?,?)",
-            params![game, channel, character, text, now()],
-        )
+        self.together(|| {
+            let id = self.run(
+                "INSERT INTO events(game_channel_id, channel_id, character_id, text, created_at) VALUES (?,?,?,?,?)",
+                params![game, channel, character, text, now()],
+            )?;
+            self.keep_newest("events", "game_channel_id", game, KEEP_EVENTS)?;
+            Ok(id)
+        })
+    }
+
+    /// Delete the oldest rows past a limit, so background records can't grow without end.
+    fn keep_newest(&self, table: &str, column: &str, value: i64, keep: i64) -> Result<()> {
+        let sql = format!(
+            "DELETE FROM {table} WHERE {column}=?1 AND id <= \
+             (SELECT id FROM {table} WHERE {column}=?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)"
+        );
+        self.run(&sql, [value, keep])?;
+        Ok(())
     }
 
     pub fn event(&self, id: i64) -> Result<Option<Event>> {
@@ -810,6 +832,7 @@ impl Store {
                     "INSERT INTO momentum_log(session_id, delta, reason, user_id, created_at) VALUES (?,?,?,?,?)",
                     params![session_id, changed, reason, user_id, now()],
                 )?;
+                self.keep_newest("momentum_log", "session_id", session_id, KEEP_MOMENTUM)?;
             }
             Ok((new, changed))
         })
@@ -862,10 +885,14 @@ impl Store {
             momentum: session.momentum,
             inspiration,
         });
-        self.run(
-            "INSERT INTO snapshots(session_id, data, created_at) VALUES (?,?,?)",
-            params![session.id, data, now()],
-        )
+        self.together(|| {
+            let id = self.run(
+                "INSERT INTO snapshots(session_id, data, created_at) VALUES (?,?,?)",
+                params![session.id, data, now()],
+            )?;
+            self.keep_newest("snapshots", "session_id", session.id, KEEP_SNAPSHOTS)?;
+            Ok(id)
+        })
     }
 
     /// Put a snapshot back. Returns None when it was already used.

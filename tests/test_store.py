@@ -127,3 +127,32 @@ async def test_old_database_gets_new_columns(tmp_path):
     game = await store.get_game(1)
     assert game.animate is True and game.sg_log_channel_id == 3
     await store.close()
+
+
+async def test_background_records_have_limits(store, monkeypatch):
+    """Written well past each limit, only the newest stay, and other games and sessions aren't touched."""
+    from storypath_roller import db
+
+    monkeypatch.setattr(db, "KEEP_EVENTS", 10)
+    monkeypatch.setattr(db, "KEEP_MOMENTUM", 5)
+    monkeypatch.setattr(db, "KEEP_SNAPSHOTS", 3)
+    await store.setup_game(GAME + 1, 1, None)
+    char = await add_char(store, 1, "Ana One")
+    one = await store.start_session(THREAD, GAME, "canon", [char.id])
+    two = await store.start_session(THREAD + 1, GAME, "canon", [char.id])
+    other = await store.add_event(GAME + 1, "Another game")
+    await store.change_momentum(two, 1, "another session", None)
+    kept = await store.snapshot(two)
+    for n in range(60):
+        event = await store.add_event(GAME, f"event {n}")
+        await store.change_momentum(one, 1 if n % 2 == 0 else -1, f"change {n}", None)
+        snap = await store.snapshot(one)
+
+    async def count(table):
+        return (await store._one(f"SELECT COUNT(*) AS n FROM {table}"))["n"]
+
+    assert await count("events") == 10 + 1
+    assert await count("momentum_log") == 5 + 1
+    assert await count("snapshots") == 3 + 1
+    assert (await store.events(GAME))[0]["id"] == event and await store.get_event(other)
+    assert await store.restore_snapshot(snap) and await store.restore_snapshot(kept)

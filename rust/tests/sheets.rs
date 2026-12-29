@@ -78,8 +78,7 @@ fn same(ours: Result<Value, SheetError>, python: &Value) -> Result<(), String> {
                 .collect();
             problems.iter().map(|t| strip(t)).collect::<Vec<_>>() == theirs
         }
-        // Where Python crashes, any answer is an improvement.
-        (_, p) => p.get("crash").is_some(),
+        _ => false,
     };
     if ok {
         Ok(())
@@ -117,30 +116,31 @@ fn sheets_match_python() {
                 &pool[1],
             );
         }
-        let Some(save) = case.get("save") else {
-            continue;
-        };
-        let arg = |i: usize| save["args"][i].as_str().unwrap().to_string();
-        let setup = Setup {
-            name: arg(0),
-            attribute: arg(1),
-            skill: arg(2),
-            bonuses: serde_json::from_value(save["args"][3].clone()).unwrap(),
-            note: arg(4),
-        };
-        let saved = sheet::save_setup(text, &sheet, &setup);
-        check(
-            "save",
-            saved.map(|(_, new, replaced)| json!([show(&new), replaced])),
-            &save["result"],
-        );
-        let names: Vec<String> = serde_json::from_value(case["remove"]["names"].clone()).unwrap();
-        let removed = sheet::remove_setups(text, &names);
-        check(
-            "remove",
-            removed.map(|(_, new)| show(&new)),
-            &case["remove"]["result"],
-        );
+        if let Some(save) = case.get("save") {
+            let arg = |i: usize| save["args"][i].as_str().unwrap().to_string();
+            let setup = Setup {
+                name: arg(0),
+                attribute: arg(1),
+                skill: arg(2),
+                bonuses: serde_json::from_value(save["args"][3].clone()).unwrap(),
+                note: arg(4),
+            };
+            let saved = sheet::save_setup(text, &sheet, &setup);
+            check(
+                "save",
+                saved.map(|(_, new, replaced)| json!([show(&new), replaced])),
+                &save["result"],
+            );
+        }
+        if let Some(remove) = case.get("remove") {
+            let names: Vec<String> = serde_json::from_value(remove["names"].clone()).unwrap();
+            let removed = sheet::remove_setups(text, &names);
+            check(
+                "remove",
+                removed.map(|(_, new)| show(&new)),
+                &remove["result"],
+            );
+        }
     }
     assert!(
         wrong.is_empty(),

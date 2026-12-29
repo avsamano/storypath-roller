@@ -11,6 +11,11 @@ import aiosqlite
 from . import momentum as M
 from .sheet import Sheet, parse
 
+# Records the bot keeps in the background. Each has a limit, so they can't fill the disk.
+KEEP_EVENTS = 1_000  # per game: the log in /sg Settings
+KEEP_MOMENTUM = 500  # per session: Momentum changes, for the Undo buttons
+KEEP_SNAPSHOTS = 20  # per session: for undoing a reset
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
     channel_id INTEGER PRIMARY KEY,
@@ -293,9 +298,19 @@ class Store:
 
     async def add_event(self, game_channel_id: int, text: str, channel_id: int | None = None,
                         character_id: int | None = None) -> int:
-        return await self._run(
+        event_id = await self._run(
             "INSERT INTO events(game_channel_id, channel_id, character_id, text, created_at) VALUES (?,?,?,?,?)",
             (game_channel_id, channel_id, character_id, text, now()),
+        )
+        await self._keep_newest("events", "game_channel_id", game_channel_id, KEEP_EVENTS)
+        return event_id
+
+    async def _keep_newest(self, table: str, column: str, value: int, keep: int) -> None:
+        """Delete the oldest rows past a limit. SQLite reuses the space for new ones."""
+        await self._run(
+            f"DELETE FROM {table} WHERE {column}=? AND id <= "
+            f"(SELECT id FROM {table} WHERE {column}=? ORDER BY id DESC LIMIT 1 OFFSET ?)",
+            (value, value, keep),
         )
 
     async def get_event(self, event_id: int) -> aiosqlite.Row | None:
@@ -481,6 +496,7 @@ class Store:
                 "INSERT INTO momentum_log(session_id, delta, reason, user_id, created_at) VALUES (?,?,?,?,?)",
                 (session.id, changed, reason, user_id, now()),
             )
+            await self._keep_newest("momentum_log", "session_id", session.id, KEEP_MOMENTUM)
         return new, changed
 
     async def set_momentum(self, session: Session, value: int, reason: str, user_id: int | None) -> int:
@@ -508,7 +524,9 @@ class Store:
             res = await self.resources(c, session)
             chars[c.id] = res.inspiration
         data = {"momentum": session.momentum, "inspiration": chars}
-        return await self._run("INSERT INTO snapshots(session_id, data, created_at) VALUES (?,?,?)", (session.id, json.dumps(data), now()))
+        snap_id = await self._run("INSERT INTO snapshots(session_id, data, created_at) VALUES (?,?,?)", (session.id, json.dumps(data), now()))
+        await self._keep_newest("snapshots", "session_id", session.id, KEEP_SNAPSHOTS)
+        return snap_id
 
     async def restore_snapshot(self, snap_id: int) -> Session | None:
         row = await self._one("SELECT * FROM snapshots WHERE id=? AND used=0", (snap_id,))

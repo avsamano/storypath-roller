@@ -8,3 +8,9 @@ services:
     env_file: .env
     volumes:
       - ./data:/data
+    # Docker keeps logs forever unless told otherwise. This keeps the newest 30 MB.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

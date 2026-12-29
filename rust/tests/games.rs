@@ -4,7 +4,10 @@
 use rusqlite::types::ValueRef;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json, json};
-use storypath_roller::db::{Character, NewRoll, NewVote, Request, Result, RollUpdate, Store, Vote};
+use storypath_roller::db::{
+    Character, KEEP_EVENTS, KEEP_MOMENTUM, KEEP_SNAPSHOTS, NewRoll, NewVote, Request, Result,
+    RollUpdate, Store, Vote,
+};
 use storypath_roller::sheet;
 
 const MARA: &str = include_str!("../../examples/mara.yaml");
@@ -361,4 +364,50 @@ fn updates_a_database_from_before_animations() {
         let game = Store::open(&path).unwrap().game(5).unwrap().unwrap();
         assert!(game.animate && game.vote_hours == 12);
     }
+}
+
+/// Written past each limit, only the newest stay, and other games and sessions aren't touched.
+#[test]
+fn background_records_have_limits() {
+    let path = fresh("limits.db");
+    let store = Store::open(&path).unwrap();
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch("PRAGMA synchronous=OFF").unwrap();
+    store.setup_game(1, 1, None).unwrap();
+    store.setup_game(2, 1, None).unwrap();
+    let one = store
+        .start_session(10, 1, "canon", &[], None, false)
+        .unwrap();
+    let two = store
+        .start_session(11, 1, "canon", &[], None, false)
+        .unwrap();
+    let other = store.add_event(2, "Another game", None, None).unwrap();
+    store
+        .set_momentum(two.id, 9, "another session", None)
+        .unwrap();
+    let kept = store.snapshot(&two).unwrap();
+    let mut newest = (0, 0);
+    for n in 0..KEEP_EVENTS + 50 {
+        newest.0 = store.add_event(1, "event", None, None).unwrap();
+        if n < KEEP_MOMENTUM + 50 {
+            store
+                .set_momentum(one.id, n % 2 + 20, "change", None)
+                .unwrap();
+        }
+        if n < KEEP_SNAPSHOTS + 20 {
+            newest.1 = store.snapshot(&one).unwrap();
+        }
+    }
+    let count = |table: &str, column: &str, value: i64| -> i64 {
+        let sql = format!("SELECT COUNT(*) FROM {table} WHERE {column}=?");
+        raw.query_row(&sql, [value], |row| row.get(0)).unwrap()
+    };
+    assert_eq!(count("events", "game_channel_id", 1), KEEP_EVENTS);
+    assert_eq!(count("momentum_log", "session_id", one.id), KEEP_MOMENTUM);
+    assert_eq!(count("snapshots", "session_id", one.id), KEEP_SNAPSHOTS);
+    assert_eq!(count("events", "game_channel_id", 2), 1);
+    assert!(count("momentum_log", "session_id", two.id) >= 1);
+    assert!(store.event(newest.0).unwrap().is_some() && store.event(other).unwrap().is_some());
+    assert!(store.restore_snapshot(newest.1).unwrap().is_some());
+    assert!(store.restore_snapshot(kept).unwrap().is_some());
 }

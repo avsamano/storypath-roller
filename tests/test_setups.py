@@ -77,3 +77,48 @@ def test_contacts_add_their_dots_and_warn_past_the_path_rating():
     assert [b for b in S.parse(blank).bonuses if b.kind == "contact"][0].value == 1
     high = EXAMPLE.replace("      enhancement: 1\n", "      enhancement: 2\n", 1)
     assert any("rated 1" in w for w in S.parse(high).warnings)
+
+
+@pytest.mark.parametrize("word", ["no", "yes", "off", "null", "~", "007", "1:30", "1e3", "2026-01-01"])
+def test_names_that_yaml_reads_as_something_else(word):
+    sheet = S.parse(EXAMPLE)
+    text, new, _ = S.save_setup(EXAMPLE, sheet, word, "cunning", "enigmas", [], word)
+    assert (new.quick_rolls[-1].name, new.quick_rolls[-1].note) == (word, word)
+    _, _, replaced = S.save_setup(text, new, word, "cunning", "enigmas", [])
+    assert replaced
+    _, gone = S.remove_setups(text, [word])
+    assert [q.name for q in gone.quick_rolls] == [q.name for q in sheet.quick_rolls]
+
+
+@pytest.mark.parametrize("typed, shown", [("1:30", "90"), ("1e3", "1e3"), ("yes", "True")])
+def test_remove_a_setup_the_player_typed_without_quotes(typed, shown):
+    text = EXAMPLE.replace("  - name: Shoot", f"  - name: {typed}")
+    assert shown in [q.name for q in S.parse(text).quick_rolls]
+    assert shown not in [q.name for q in S.remove_setups(text, [shown])[1].quick_rolls]
+
+
+def test_a_repeated_line_is_explained_not_changed():
+    text = EXAMPLE.replace("  cunning: 3\n", "  cunning: 3\n  cunning: 4\n")
+    sheet = S.parse(text)
+    assert sheet.attributes["cunning"] == 4
+    for edit in (lambda: S.save_setup(text, sheet, "Search", "cunning", "enigmas", []),
+                 lambda: S.remove_setups(text, ["Shoot"])):
+        with pytest.raises(S.SheetError) as err:
+            edit()
+        assert "lists cunning twice" in err.value.problems[0]
+
+
+@pytest.mark.parametrize("section", ["character", "attributes", "skills", "facets"])
+@pytest.mark.parametrize("value", ["5", "[a, b]", "hello"])
+def test_a_section_filled_in_wrong_is_explained(section, value):
+    text = EXAMPLE.replace(f"\n{section}:\n", f"\n{section}: {value}\nold_{section}:\n")
+    assert text != EXAMPLE
+    with pytest.raises(S.SheetError) as err:
+        S.parse(text)
+    assert any(p.startswith(f"{section} should have named fields") for p in err.value.problems)
+
+
+@pytest.mark.parametrize("extra", ["due: 2026-13-45\n", "deep: " + "[" * 5000 + "\n"])
+def test_files_that_used_to_crash_the_import(extra):
+    with pytest.raises(S.SheetError):
+        S.parse(EXAMPLE + extra)
