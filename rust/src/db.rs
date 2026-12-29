@@ -14,6 +14,9 @@ use crate::sheet::{self, Sheet, SheetError};
 
 const SCHEMA: &str = include_str!("schema.sql");
 
+/// Columns added since the first version, which an older database won't have: table, column, and type.
+const ADDED_COLUMNS: &[(&str, &str, &str)] = &[("games", "animate", "INTEGER NOT NULL DEFAULT 1")];
+
 pub const STATUSES: [&str; 5] = ["active", "away", "retired", "npc", "dead"];
 
 #[derive(Debug)]
@@ -390,9 +393,9 @@ impl Store {
         Ok(store)
     }
 
-    /// Add columns that newer versions need to a database made by an older one.
+    /// Bring a database made by an older version up to date.
     fn migrate(&self) -> Result<()> {
-        for (table, column, kind) in [("games", "animate", "INTEGER NOT NULL DEFAULT 1")] {
+        for (table, column, kind) in ADDED_COLUMNS {
             if !self.db.column_exists(None, table, column)? {
                 self.db
                     .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
