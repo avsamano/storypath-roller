@@ -895,6 +895,15 @@ impl Store {
         })
     }
 
+    /// The session a snapshot is from. Returns None when it was too old to keep.
+    pub fn snapshot_session(&self, id: i64) -> Result<Option<Session>> {
+        self.one(
+            "SELECT s.* FROM sessions s JOIN snapshots p ON p.session_id=s.id WHERE p.id=?",
+            [id],
+            session,
+        )
+    }
+
     /// Put a snapshot back. Returns None when it was already used.
     pub fn restore_snapshot(&self, id: i64) -> Result<Option<Session>> {
         let found = self.one(

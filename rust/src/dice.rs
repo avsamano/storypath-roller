@@ -45,7 +45,7 @@ impl Faces for System {
 }
 
 /// Roll `size` d10s. Each chain is the first face, then any rerolls from N-again (p. 70).
-pub fn roll_pool(size: i64, again: i64, faces: &mut impl Faces) -> Vec<Chain> {
+pub fn roll_pool(size: i64, again: i64, faces: &mut (impl Faces + ?Sized)) -> Vec<Chain> {
     (0..size.clamp(0, MAX_POOL))
         .map(|_| {
             let mut last = faces.d10();
@@ -201,13 +201,13 @@ impl RollResult {
     }
 
     /// Spend Momentum after the roll (p. 73).
-    pub fn add_momentum_dice(&mut self, amount: i64, faces: &mut impl Faces) {
+    pub fn add_momentum_dice(&mut self, amount: i64, faces: &mut (impl Faces + ?Sized)) {
         self.spec.momentum = amount;
         self.momentum_dice = roll_pool(amount, self.spec.again, faces);
     }
 }
 
-pub fn perform(spec: RollSpec, faces: &mut impl Faces) -> RollResult {
+pub fn perform(spec: RollSpec, faces: &mut (impl Faces + ?Sized)) -> RollResult {
     let base = roll_pool(spec.pool, spec.again, faces);
     let momentum_dice = roll_pool(spec.momentum, spec.again, faces);
     RollResult {

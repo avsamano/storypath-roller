@@ -5,6 +5,7 @@ on:
     branches: [rust]
   pull_request:
     paths: ["rust/**", ".github/workflows/rust.yml"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -39,6 +40,12 @@ jobs:
       - name: Test against the Python results
         working-directory: rust
         run: cargo test --locked
+
+      - name: Click through both bots at random
+        run: |
+          (cd rust && cargo build --locked --release --example replay)
+          # The same few batches every time, then a new one, so rare problems still turn up.
+          for seed in 1 2 3 4 "$GITHUB_RUN_NUMBER"; do python rust/parity/compare_bots.py "$seed" 1000; done
 
       - name: Open the Rust database with Python
         run: python rust/parity/make_games.py --check
