@@ -99,6 +99,8 @@ The book says the table agrees before anyone spends Momentum. In play-by-post th
 
 ![A roll waiting on a Momentum vote, showing the result with and without Momentum, and a separate vote post listing who has approved](images/momentum-vote.png)
 
+![The same kind of roll after a rejected vote, with the Momentum dice crosshatched and dimmed next to the regular ones](images/dice-rejected.png)
+
 If you didn't spend Momentum before rolling, the result has a Spend Momentum button that adds the extra dice the same way. For Skill Tricks and anything else that costs Momentum, press **Momentum** on your character panel. Pick a Skill Trick and the bot fills in the cost, or set an amount and give a reason, then press Start vote.
 
 Each player in the session and the SG get Approve and Reject buttons, and the player spending counts as a yes. Any Reject stops the spend. An SG's approval or veto settles the vote right away. Anyone who hasn't voted after 24 hours counts as a yes, and the bot reminds them halfway through. Away players don't get a vote.

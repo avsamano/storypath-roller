@@ -248,8 +248,7 @@ def save_gif(path: Path, frames: list[tuple[Image.Image, int]]) -> None:
 def avatar(path: Path) -> None:
     size = 160
     img = Image.new("RGB", (size, size), A.BG)
-    d = ImageDraw.Draw(img)
-    A._draw_die(d, size / 2, size / 2 + 4, size * 0.36, 10, momentum=False, state="success", glow=1.0)
+    A._draw_die(img, size / 2, size / 2 + 4, size * 0.36, 10, momentum=False, state="success", glow=1.0)
     mask = Image.new("L", (size, size), 0)
     ImageDraw.Draw(mask).ellipse([0, 0, size - 1, size - 1], fill=255)
     out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -380,6 +379,8 @@ def dice_examples():
         ("dice-roll.gif", A.render([[9], [3], [8], [1], [6], [7]], seed=1)[0]),
         ("dice-explosions.gif", A.render([[10, 10, 4], [9], [3], [10, 8], [1], [6], [5], [9]], seed=3)[0]),
         ("dice-momentum.gif", A.render([[9], [5], [3], [8]], [[10, 2], [8]], momentum_state="pending", seed=5)[0]),
+        ("dice-rejected.png", A.render([[9], [5], [3], [8]], [[10, 2], [8]], momentum_state="rejected",
+                                       animate="none")[0]),
     ]
 
 
