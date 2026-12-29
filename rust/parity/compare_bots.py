@@ -21,8 +21,7 @@ sys.path.insert(0, ".")
 import discord  # noqa: E402
 from aiohttp import web  # noqa: E402
 
-from storypath_roller import animation, bot as B, dice, home, panels, sheet as S, ui  # noqa: E402
-from storypath_roller.core import context as fresh_context  # noqa: E402
+from storypath_roller import animation, bot as B, dice, sheet as S  # noqa: E402
 from storypath_roller.db import Store  # noqa: E402
 
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
@@ -347,42 +346,6 @@ class RustBot:
         await self.run.wait()
 
 
-def first_bonus_page():
-    """Python stays on the same page of bonuses when the Skill changes. Rust goes back to the first."""
-    rebuild = ui.RollPanel.rebuild
-
-    def run(self):
-        if self.__dict__.setdefault("last_skill", self.state.skill) != self.state.skill:
-            self.state.bonus_page = 0
-        self.last_skill = self.state.skill
-        rebuild(self)
-    ui.RollPanel.rebuild = run
-
-
-def refresh_first(panel, *names):
-    """These Python screens act on the session and settings from when they were shown. Rust reads the current ones, so
-    give Python the current ones too."""
-    def wrap(method):
-        async def run(self, interaction, *args):
-            self.ctx = await fresh_context(interaction)
-            return await method(self, interaction, *args)
-        return run
-
-    for name in names:
-        setattr(panel, name, wrap(getattr(panel, name)))
-    if hasattr(panel, "act") and panel is home.CharacterPanel:
-        act = panel.act
-
-        def fresh_act(self, action, done_screen=None):
-            async def run(interaction):
-                self.ctx = await fresh_context(interaction)
-                if self.char:  # Set Inspiration would save an old copy
-                    self.char = await self.ctx.store.get_character(self.char.id)
-                await act(self, action, done_screen)(interaction)
-            return run
-        panel.act = fresh_act
-
-
 # The game they play
 
 BASE = Path("examples/mara.yaml").read_text()
@@ -598,9 +561,6 @@ def build(action, server):
 
 
 FILES = files()
-PROBLEM = "Something went wrong. The error is in the bot's log."
-TYPED = ("Use an amount from 1 to 30.", "Use a number from 0 to 99.")
-ENDED = "This thread's session has ended."
 COMMANDS = ["roll", "character", "character", "sg"]
 
 
@@ -639,9 +599,6 @@ async def main():
     shutil.copy(OUT / "python.db", OUT / "rust.db")
     shutil.copy(OUT / "python.db", OUT / "gateway.db")
     animation.render = lambda *a, animate="all", **k: (b"dice", "roll.png" if animate == "none" else "roll.gif")
-    first_bonus_page()
-    refresh_first(home.CharacterPanel, "_initiative", "_history")
-    refresh_first(panels.InitiativePanel, "_roll")
     animation.render_initiative = lambda *a, **k: (b"dice", "roll.gif")
     dice._system_rng = Pattern()
 
@@ -671,11 +628,7 @@ async def main():
         # Answering the click sooner is fine, since Discord only waits 3 seconds. The rest has to be in order.
         logs = [sorted(b.server.log, key=lambda line: not line.startswith("answer")) for b in (python, rust)]
         compare(f"{name}: requests", *logs)
-        for mid, msg in python.server.messages.items():
-            # When a session ended after a panel opened, Python has no answer and Rust explains.
-            # It also checks what was typed first.
-            if msg.get("content") in (PROBLEM, *TYPED) and rust.server.messages[mid].get("content") == ENDED:
-                msg["content"] = ENDED
+        for mid in python.server.messages:
             compare(f"{name}: message {mid}", look(python.server.messages[mid]), look(rust.server.messages[mid]))
         forms = [{u: form_look(f[0]) for u, f in b.server.forms.items()} for b in (python, rust)]
         compare(f"{name}: forms", *forms)

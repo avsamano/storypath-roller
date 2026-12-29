@@ -876,6 +876,8 @@ impl CharacterPanel {
             app.discord.ask(press, form).await?;
             return Ok(Next::Stay);
         }
+        // The character may have changed since this panel was last shown.
+        self.load(app, &place, Some(id))?;
         // Each action says what it did, and which page to show next.
         let mut page = self.page;
         let mut note = None;
@@ -1020,12 +1022,12 @@ impl CharacterPanel {
     }
 
     async fn download(&self, app: &App, press: &Press) -> Result<Next> {
-        let Some(now) = &self.now else {
-            return Ok(Next::Show);
+        let found = self.id().map(|id| app.store().character(id));
+        let Some(c) = found.transpose()?.flatten() else {
+            return sorry("That character is gone.");
         };
-        let c = &now.character;
         let file = Picture {
-            data: c.sheet_yaml.clone().into(),
+            data: c.sheet_yaml.into(),
             name: format!("{}.yaml", norm(&c.name)),
         };
         let text = format!(

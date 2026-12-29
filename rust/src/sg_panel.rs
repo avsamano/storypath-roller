@@ -1077,7 +1077,6 @@ async fn end(app: &App, place: &Place) -> Result<String> {
 
 /// The SG's changes to the Momentum pool: add, take, set, reset-pool, or undo.
 async fn change_momentum(app: &App, press: &Press, place: &Place, action: &str) -> Result<String> {
-    let session = session(place)?;
     let (user, name) = (Some(press.user), &press.name);
     let (did, note) = match action {
         "add" | "take" => {
@@ -1089,6 +1088,7 @@ async fn change_momentum(app: &App, press: &Press, place: &Place, action: &str) 
                 .filter(|r| !r.is_empty())
                 .unwrap_or("SG");
             let by = if action == "add" { amount } else { -amount };
+            let session = session(place)?;
             let change = app
                 .add_momentum(&place.game, session, by, reason, user)
                 .await?;
@@ -1098,6 +1098,7 @@ async fn change_momentum(app: &App, press: &Press, place: &Place, action: &str) 
             let Some(value) = digits(press.field("value")).filter(|n| *n <= 99) else {
                 return sorry("Use a number from 0 to 99.");
             };
+            let session = session(place)?;
             app.store()
                 .set_momentum(session.id, value, "set by SG", user)?;
             (
@@ -1106,6 +1107,7 @@ async fn change_momentum(app: &App, press: &Press, place: &Place, action: &str) 
             )
         }
         "reset-pool" => {
+            let session = session(place)?;
             let store = app.store();
             let start = momentum::starting_pool(store.counted_players(session)?);
             store.set_momentum(session.id, start, "reset by SG", user)?;
@@ -1115,6 +1117,7 @@ async fn change_momentum(app: &App, press: &Press, place: &Place, action: &str) 
             )
         }
         _ => {
+            let session = session(place)?;
             let store = app.store();
             let Some(entry) = store.last_momentum(session.id)? else {
                 return sorry("Nothing to undo.");
@@ -1134,7 +1137,7 @@ async fn change_momentum(app: &App, press: &Press, place: &Place, action: &str) 
             )
         }
     };
-    app.update_pin(session.id).await?;
+    app.update_pin(session(place)?.id).await?;
     log(app, place, None, &did).await?;
     Ok(note)
 }
