@@ -107,7 +107,13 @@ One copy of the bot can run any number of campaigns in the same server, each in 
 
 Pull the newest image and recreate the container, keeping the same `/data` folder. With Compose, that's `docker compose pull` and then `docker compose up -d`. Commands re-register by themselves.
 
-`latest` always points at the newest release. To stay on one version, use its number as the tag instead, like `0.3.4`. To stay on a minor version and still get fixes, use a tag like `0.3`.
+`latest` always points at the newest release. To stay on one version, use its number as the tag instead, like `1.0.0`. To stay on a minor version and still get fixes, use a tag like `1.0`.
+
+### From 0.4 to 1.0
+
+Version 1.0 is a rewrite in another language. It has the same commands and settings, and it uses the same token and `/data` folder, so updating works the same way. Buttons on older posts keep working. Private panels that were open during the update don't, so run the command again.
+
+Copy your data folder before you update. If something goes wrong, change the image tag to `0.4.5` and recreate the container. Version 0.4.5 can open a database that 1.0 has used, so you only need the copy if the database itself is damaged.
 
 ## Data and Backups
 
@@ -137,4 +143,4 @@ Sheets, Momentum, and roll history all carry over in the database file. Players 
 
 ## Building From Source
 
-To run your own changes, clone the repository, change the `image:` line in `docker-compose.yml` to `build: .`, and run `docker compose up -d --build`.
+To run your own changes, clone the repository, change the `image:` line in `docker-compose.yml` to `build: .`, and run `docker compose up -d --build`. Docker compiles the bot itself, so you don't need Rust installed. The first build takes several minutes.

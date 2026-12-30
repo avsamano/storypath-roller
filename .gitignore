@@ -2,13 +2,7 @@
 /data/
 *.db
 *.db-journal
-__pycache__/
-*.pyc
-.pytest_cache/
-.venv/
-venv/
-*.egg-info/
-build/
-dist/
-private/
-/rust/target/
+/dist/
+/private/
+/target/
+!/tests/recorded/*.db

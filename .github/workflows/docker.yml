@@ -1,8 +1,8 @@
 name: Publish image
 
-# On the rust branch, this only runs by hand, and it only publishes the rust tag and one for the commit. It never
-# touches latest or the numbered versions, which belong to main.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -10,19 +10,38 @@ permissions:
   packages: write
 
 jobs:
-  branch:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      main_release: ${{ steps.where.outputs.main_release }}
     steps:
-      - name: Check that this is the rust branch
-        run: '[ "$GITHUB_REF" = refs/heads/rust ] || { echo "::error::This version of the workflow is only for the rust branch."; exit 1; }'
+      - name: Check out the code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history, to tell which branch a tag is on
+
+      - name: Check that the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says $version."
+            exit 1
+          fi
+
+      # Only a full release made from main may move latest and the other shared tags. Branches start with a
+      # copy of this file, so without this a release on one would replace the image people run.
+      - name: Check whether this is a full release from main
+        id: where
+        run: echo "main_release=$(bash .github/scripts/main_release.sh)" | tee -a "$GITHUB_OUTPUT"
 
   tests:
-    needs: branch
-    uses: ./.github/workflows/rust.yml
+    uses: ./.github/workflows/tests.yml
 
-  # Each kind of processor gets a real machine, which is much faster than imitating one.
+  # Nothing is built or published unless both checks pass. Each kind of processor gets a real machine, which is
+  # much faster than imitating one.
   build:
-    needs: tests
+    needs: [version, tests]
     strategy:
       matrix:
         include:
@@ -34,7 +53,6 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Build the bot
-        working-directory: rust
         run: |
           cargo build --locked --release
           ls -l target/release/storypath-roller
@@ -43,11 +61,11 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.arch }}
-          path: rust/target/release/storypath-roller
+          path: target/release/storypath-roller
           retention-days: 1
 
   image:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -63,10 +81,15 @@ jobs:
       - name: Pick image names
         id: names
         run: |
+          names="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            names="$names"$'\n'"docker.io/${DOCKERHUB_USERNAME,,}/storypath-roller"
+          else
+            echo "::warning::DOCKERHUB_USERNAME isn't set, so this run only publishes to GitHub's registry."
+          fi
           {
             echo "list<<EOF"
-            echo "ghcr.io/${GITHUB_REPOSITORY,,}"
-            if [ -n "$DOCKERHUB_USERNAME" ]; then echo "docker.io/${DOCKERHUB_USERNAME,,}/storypath-roller"; fi
+            echo "$names"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -77,7 +100,10 @@ jobs:
           images: ${{ steps.names.outputs.list }}
           flavor: latest=false
           tags: |
-            type=raw,value=rust
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ needs.version.outputs.main_release == 'true' }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.main_release == 'true' }}
+            type=raw,value=rust,enable=${{ github.ref == 'refs/heads/rust' }}
             type=sha,prefix=sha-
 
       - name: Set up emulation for ARM builds
@@ -104,7 +130,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: rust/Dockerfile
+          build-contexts: dist=dist
           load: true
           tags: check
 
@@ -120,8 +146,12 @@ jobs:
           echo "$out"
           echo "$out" | grep -q "didn't accept the bot token" || { echo "::error::The image couldn't reach Discord."; exit 1; }
 
-          echo "Leaves only the token blank:"
-          blank="$(docker inspect check --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '=$')"
+          echo "Lists only the expected settings, with only the token blank:"
+          settings="$(docker inspect check --format '{{range .Config.Env}}{{println .}}{{end}}' | sed '/^$/d')"
+          names="$(echo "$settings" | cut -d= -f1 | sort | xargs)"
+          blank="$(echo "$settings" | grep '=$')"
+          echo "$names"
+          [ "$names" = "DISCORD_TOKEN PATH PGID PUID TZ" ] || { echo "::error::Unexpected settings: $names"; exit 1; }
           [ "$blank" = "DISCORD_TOKEN=" ] || { echo "::error::Blank settings: $blank"; exit 1; }
 
           echo "Knows time zones:"
@@ -131,7 +161,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: rust/Dockerfile
+          build-contexts: dist=dist
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -139,6 +169,17 @@ jobs:
 
       - name: Check the ARM image
         run: |
-          out="$(docker run --rm --platform linux/arm64 "ghcr.io/${GITHUB_REPOSITORY,,}:rust" 2>&1 || true)"
+          out="$(docker run --rm --platform linux/arm64 "ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA::7}" 2>&1 || true)"
           echo "$out"
           echo "$out" | grep -q "DISCORD_TOKEN isn't set"
+
+      - name: Update the Docker Hub description
+        if: env.DOCKERHUB_USERNAME != '' && needs.version.outputs.main_release == 'true'
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ secrets.DOCKERHUB_USERNAME }}/storypath-roller
+          short-description: Discord dice bot for Trinity Continuum play-by-post games
+          readme-filepath: ./README.md
+          enable-url-completion: true
