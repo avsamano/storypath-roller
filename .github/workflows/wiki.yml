@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "docs/**"
-      - ".github/scripts/build_wiki.py"
+      - "tools/src/wiki.rs"
       - ".github/workflows/wiki.yml"
   workflow_dispatch:
 
@@ -24,15 +24,23 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Check out the wiki
+        id: wiki
+        continue-on-error: true
         uses: actions/checkout@v7
         with:
           repository: ${{ github.repository }}.wiki
           path: wiki
 
+      - name: Explain a missing wiki
+        if: steps.wiki.outcome != 'success'
+        run: echo "::warning::This repository has no wiki yet. Create its first page in the Wiki tab, then run this again."
+
       - name: Build wiki pages from docs
-        run: python .github/scripts/build_wiki.py docs wiki "${{ github.repository }}"
+        if: steps.wiki.outcome == 'success'
+        run: cargo run --locked -p tools -- wiki docs wiki "${{ github.repository }}"
 
       - name: Publish
+        if: steps.wiki.outcome == 'success'
         working-directory: wiki
         run: |
           git config user.name "github-actions[bot]"

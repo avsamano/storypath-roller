@@ -1,0 +1,18 @@
+[package]
+name = "testkit"
+version = "0.0.0"
+edition = "2024"
+description = "A stand-in for Discord, for the tests and the docs pictures"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+serde_json = "1"
+storypath-roller = { path = ".." }
+tokio = { version = "1", features = ["net", "rt"] }
+tokio-websockets = { version = "0.13", default-features = false, features = ["server"] }

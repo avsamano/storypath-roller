@@ -28,7 +28,7 @@ Competent success
 2 successes + 2 Enhancement = 4 vs Difficulty 3
 • 1 extra success to spend, like on a Stunt to complicate, enhance, or defend
 Dice: [10→7] [9] [7] [5] [3] [1]
-Momentum 4/12
+Momentum 4/6
 ```
 
 ## Quick Start
@@ -58,33 +58,37 @@ The full docs are on the [Wiki](https://github.com/avsamano/storypath-roller/wik
 
 ## Development
 
+The bot is written in Rust. `rustup` installs the version named in `rust-toolchain.toml` by itself.
+
 ```
-pip install -e ".[dev]"
-pytest
+cargo test --workspace
+DISCORD_TOKEN=your-token STORYPATH_DB=storypath.db cargo run --release
 ```
 
-The tests also run on GitHub for every push to `main` and every pull request. Publishing a release runs them again, checks that the tag matches the version in `pyproject.toml`, and then builds and publishes the Docker image. If either check fails, nothing is published.
-
-Run the bot outside Docker with `DISCORD_TOKEN=... python -m storypath_roller`. The code is in `storypath_roller/`:
+The first command runs the tests, and the second runs the bot outside Docker. The code is in `src/`:
 
 | File | What it holds |
 | --- | --- |
-| `dice.py`, `momentum.py` | The dice and Momentum rules |
-| `sheet.py` | Loading and checking character templates |
-| `db.py` | SQLite storage |
-| `permissions.py` | Deciding who's an SG |
-| `core.py` | Shared actions like rolling, votes, and Consolation |
-| `ui.py` | The roll panel and the buttons on posted messages |
-| `panels.py` | The request, SG roll, initiative, and Momentum panels |
-| `home.py` | The `/character` and `/sg` panels |
-| `render.py` | How results and posts read |
-| `animation.py` | The dice pictures |
-| `commands/` | The four slash commands |
+| `dice.rs`, `momentum.rs` | The dice and Momentum rules |
+| `sheet.rs`, `yaml.rs` | Loading, checking, and changing character sheets |
+| `db.rs`, `schema.sql` | SQLite storage |
+| `permissions.rs` | Deciding who's an SG |
+| `game.rs` | Shared actions like rolling, votes, and Consolation |
+| `roll_panel.rs`, `character_panel.rs`, `sg_panel.rs` | The `/roll`, `/character`, and `/sg` panels |
+| `request_panel.rs`, `spend_panel.rs`, `initiative.rs` | The screens those panels open |
+| `panel.rs`, `buttons.rs` | How panels work, and the buttons on posted messages |
+| `render.rs`, `message.rs` | How results and posts read |
+| `animation.rs`, `canvas.rs` | The dice pictures |
+| `bot.rs`, `discord.rs` | The connection to Discord and the regular chores |
 
-The pictures in this README and the docs come from the bot's own output, made by `tools/docs_images.py`. When a change to `main` affects how posts, panels, or dice look, the Remake docs images workflow remakes them and commits any that changed. To make them locally, run `python tools/docs_images.py`, which needs Playwright and Chrome or Chromium.
+The tests click through the real bot. `testkit/` has a stand-in for Discord that keeps messages, checks them against Discord's limits, and lets a test press buttons by name. One test presses everything at random. `tests/recorded/` has results from version 0.4.5, which was written in Python, to keep the rules, pictures, and saved data the same.
+
+The tests also run on GitHub for every push to `main` and every pull request. Publishing a release runs them again, checks that the tag matches the version in `Cargo.toml`, and then builds and publishes the Docker image. If either check fails, nothing is published.
+
+The pictures in this README and the docs come from the bot's own output. When a change to `main` affects how posts, panels, or dice look, the Remake docs images workflow remakes them and commits any that changed. To make them locally, run `cargo run -p tools -- pictures`, which needs Chrome or Chromium.
 
 ## Legal
 
 Trinity Continuum and Storypath are trademarks of Onyx Path Publishing. This is an unofficial fan project, not affiliated with or endorsed by Onyx Path. The bot applies the rules but doesn't include the rules text, so you'll need the Trinity Continuum Core Rulebook.
 
-Copyright (C) 2026 avsamano. Released under the [GNU Affero General Public License v3.0](https://github.com/avsamano/storypath-roller/blob/main/LICENSE). You can use, change, and share it. If you run a changed version for other people, including as a Discord bot in your server, you must offer them its source code under the same license. The dice font is DejaVu Sans Bold, under its own free license in [`storypath_roller/data/fonts`](https://github.com/avsamano/storypath-roller/blob/main/storypath_roller/data/fonts/LICENSE-DejaVu.txt).
+Copyright (C) 2026 avsamano. Released under the [GNU Affero General Public License v3.0](https://github.com/avsamano/storypath-roller/blob/main/LICENSE). You can use, change, and share it. If you run a changed version for other people, including as a Discord bot in your server, you must offer them its source code under the same license. The dice font is DejaVu Sans Bold, under its own free license in [`assets/fonts`](https://github.com/avsamano/storypath-roller/blob/main/assets/fonts/LICENSE-DejaVu.txt).

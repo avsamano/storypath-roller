@@ -1,0 +1,4 @@
+# Everyone builds with the same version. Raise it on purpose, not by surprise.
+[toolchain]
+channel = "1.97.0"
+components = ["clippy", "rustfmt"]

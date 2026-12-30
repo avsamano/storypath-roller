@@ -22,7 +22,12 @@ jobs:
 
       - name: Check that the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
-        run: python3 .github/scripts/check_version.py "$GITHUB_REF_NAME"
+        run: |
+          version="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says $version."
+            exit 1
+          fi
 
       # Only a full release made from main may move latest and the other shared tags. Branches start with a
       # copy of this file, so without this a release on one would replace the image people run.
@@ -33,15 +38,45 @@ jobs:
   tests:
     uses: ./.github/workflows/tests.yml
 
-  # Nothing is built or published unless both checks pass.
-  image:
+  # Nothing is built or published unless both checks pass. Each kind of processor gets a real machine, which is
+  # much faster than imitating one.
+  build:
     needs: [version, tests]
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Build the bot
+        run: |
+          cargo build --locked --release
+          ls -l target/release/storypath-roller
+
+      - name: Keep the program for the image
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.arch }}
+          path: target/release/storypath-roller
+          retention-days: 1
+
+  image:
+    needs: [version, build]
     runs-on: ubuntu-latest
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v7
+
+      - name: Get the programs
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
 
       - name: Pick image names
         id: names
@@ -90,48 +125,52 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Build the image for checking
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-contexts: dist=dist
+          load: true
+          tags: check
+
+      - name: Check the image
+        run: |
+          echo "Starts and asks for a token:"
+          out="$(docker run --rm check 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "DISCORD_TOKEN isn't set" || { echo "::error::The image didn't start as expected."; exit 1; }
+
+          echo "Reaches Discord, which refuses a made-up token:"
+          out="$(docker run --rm -e DISCORD_TOKEN=made.up.token check 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "didn't accept the bot token" || { echo "::error::The image couldn't reach Discord."; exit 1; }
+
+          echo "Lists only the expected settings, with only the token blank:"
+          settings="$(docker inspect check --format '{{range .Config.Env}}{{println .}}{{end}}' | sed '/^$/d')"
+          names="$(echo "$settings" | cut -d= -f1 | sort | xargs)"
+          blank="$(echo "$settings" | grep '=$')"
+          echo "$names"
+          [ "$names" = "DISCORD_TOKEN PATH PGID PUID TZ" ] || { echo "::error::Unexpected settings: $names"; exit 1; }
+          [ "$blank" = "DISCORD_TOKEN=" ] || { echo "::error::Blank settings: $blank"; exit 1; }
+
+          echo "Knows time zones:"
+          [ "$(docker run --rm -e TZ=America/New_York check date +%Z | tr DS ..)" = "E.T" ] || { echo "::error::TZ didn't take effect."; exit 1; }
+
       - name: Build and publish
         uses: docker/build-push-action@v7
         with:
           context: .
+          build-contexts: dist=dist
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
-      - name: Check the image
+      - name: Check the ARM image
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA::7}"
-          docker pull -q "$image"
-
-          echo "Starts and asks for a token:"
-          out="$(docker run --rm "$image" 2>&1 || true)"
+          out="$(docker run --rm --platform linux/arm64 "ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA::7}" 2>&1 || true)"
           echo "$out"
-          echo "$out" | grep -q "DISCORD_TOKEN isn't set" || { echo "::error::The image didn't start as expected."; exit 1; }
-
-          echo "Loads its libraries:"
-          docker run --rm "$image" python -c "import ssl, sqlite3, ctypes, bz2, lzma, zlib, uuid, xml.parsers.expat, discord, aiosqlite, yaml, ruamel.yaml; print('libraries ok')"
-
-          echo "Draws dice:"
-          docker run --rm "$image" python -c "from storypath_roller import animation as A; d, n = A.render([[9], [10, 8], [1]]); assert n == 'roll.gif' and len(d) > 1000; print('dice ok', len(d))"
-
-          echo "Has the character template:"
-          docker run --rm "$image" python -c "from storypath_roller.home import template_text; assert 'attributes' in template_text(); print('template ok')"
-
-          echo "Honors TZ:"
-          zone="$(docker run --rm -e TZ=America/New_York "$image" python -c "import time; time.tzset(); print(time.tzname[0])")"
-          echo "$zone"
-          [ "$zone" = "EST" ] || { echo "::error::TZ didn't take effect."; exit 1; }
-
-          echo "Declares only the expected variables:"
-          names="$(docker buildx imagetools inspect "$image" --format '{{range (index .Image "linux/amd64").Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sed '/^$/d' | sort | tr '\n' ' ')"
-          echo "Found: $names"
-          if [ "$names" != "DISCORD_TOKEN PATH PGID PUID TZ " ]; then
-            echo "Expected: DISCORD_TOKEN PATH PGID PUID TZ"
-            exit 1
-          fi
+          echo "$out" | grep -q "DISCORD_TOKEN isn't set"
 
       - name: Update the Docker Hub description
         if: env.DOCKERHUB_USERNAME != '' && needs.version.outputs.main_release == 'true'

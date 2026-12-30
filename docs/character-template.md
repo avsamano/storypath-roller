@@ -2,7 +2,7 @@
 
 Every character loads from one YAML file in a fixed format, whatever their sheet looks like. You copy your sheet's numbers into it by hand or with an AI's help, then upload it from `/character`.
 
-The blank template is [`storypath_roller/data/character-template.yaml`](../storypath_roller/data/character-template.yaml), and [`examples/mara.yaml`](../examples/mara.yaml) is a filled-in example.
+The blank template is [`assets/character-template.yaml`](../assets/character-template.yaml), and [`examples/mara.yaml`](../examples/mara.yaml) is a filled-in example.
 
 ## Loading a Sheet
 

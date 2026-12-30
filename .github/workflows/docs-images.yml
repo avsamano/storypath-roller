@@ -6,14 +6,12 @@ on:
   push:
     branches: [main]
     paths:
-      - "storypath_roller/render.py"
-      - "storypath_roller/ui.py"
-      - "storypath_roller/panels.py"
-      - "storypath_roller/home.py"
-      - "storypath_roller/animation.py"
-      - "storypath_roller/data/**"
+      - "src/**"
+      - "assets/**"
       - "examples/mara.yaml"
-      - "tools/docs_images.py"
+      - "testkit/**"
+      - "tools/**"
+      - "Cargo.lock"
       - ".github/workflows/docs-images.yml"
   workflow_dispatch:
 
@@ -30,20 +28,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install the bot, Playwright, and fonts
+      - name: Install fonts
         run: |
-          pip install . playwright
           sudo apt-get update
           sudo apt-get install -y fonts-inter fonts-noto-color-emoji fonts-dejavu-core
 
       - name: Make the images
         env:
           CHROME: /usr/bin/google-chrome
-        run: python tools/docs_images.py
+        run: cargo run --locked -p tools -- pictures
 
       - name: Commit any that changed
         run: |

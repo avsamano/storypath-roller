@@ -1,0 +1,15 @@
+[package]
+name = "tools"
+version = "0.0.0"
+edition = "2024"
+description = "Builds the wiki and the docs pictures"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+regex-lite = "0.1"
+serde_json = "1"
+storypath-roller = { path = ".." }
+testkit = { path = "../testkit" }
+tokio = { version = "1", features = ["rt"] }

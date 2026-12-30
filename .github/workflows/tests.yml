@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_call: # the Publish image workflow runs these first
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -17,13 +17,32 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install the bot and test tools
-        run: pip install -q -e ".[dev]"
+      - name: Check formatting and lints
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --locked --all-targets -- -D warnings
 
       - name: Run the tests
-        run: python -m pytest -q
+        run: cargo test --workspace --locked
+
+      # The same clicks every time run above. New ones here turn up rare problems. The seed is in the log.
+      - name: Click around at random
+        env:
+          CLICKS: 3000
+        run: |
+          echo "Seed ${GITHUB_RUN_NUMBER}000"
+          SEED="${GITHUB_RUN_NUMBER}000" cargo test --locked --test clicks
+
+  # People can build the image themselves, which takes a different path than a release does.
+  image-from-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Build the image and start it
+        run: |
+          docker build -t check .
+          out="$(docker run --rm check 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "DISCORD_TOKEN isn't set"
